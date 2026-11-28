@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Make targets file</title>
+<script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+<style>
+  body { margin:0; min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:16px; padding:24px; text-align:center; background:#1c1416; color:#f6efe4; font:16px/1.5 system-ui, sans-serif; }
+  button, a.btn { appearance:none; border:1px solid #d8b46a; background:transparent; color:#f6efe4; font:500 15px system-ui;
+    padding:14px 28px; border-radius:999px; text-decoration:none; }
+  button:disabled { opacity:.45; }
+  #msg { color:rgba(246,239,228,.75); max-width:320px; }
+</style>
+</head>
+<body>
+  <h2 style="margin:0;font-weight:500">Make targets.mind</h2>
+  <p id="msg">This reads the target images listed in index.html and makes the file that lets the viewer start instantly. Takes about 20–60 seconds.</p>
+  <button id="go">Create file</button>
+  <a id="dl" class="btn" style="display:none" download="targets.mind">Save targets.mind</a>
+<script>
+(async function () {
+  const msg = document.getElementById("msg"), go = document.getElementById("go"), dl = document.getElementById("dl");
+
+  // Read the TARGETS list straight from index.html so there's only one place to edit.
+  async function readTargets() {
+    const html = await (await fetch("index.html", { cache: "no-store" })).text();
+    const block = html.match(/const TARGETS = \[([\s\S]*?)\];/);
+    if (!block) throw new Error("couldn't find TARGETS in index.html");
+    return [...block[1].matchAll(/image:\s*"([^"]+)"/g)].map(m => m[1]);
+  }
+  const loadImage = (src) => new Promise((res, rej) => {
+    const img = new Image(); img.onload = () => res(img); img.onerror = () => rej(new Error("couldn't load " + src)); img.src = src;
+  });
+
+  go.addEventListener("click", async () => {
+    go.disabled = true;
+    try {
+      const files = await readTargets();
+      msg.textContent = "Loading " + files.length + " images…";
+      const images = await Promise.all(files.map(loadImage));
+      let Compiler = window.MINDAR && window.MINDAR.IMAGE && window.MINDAR.IMAGE.Compiler;
+      if (!Compiler) {
+        const mod = await import("https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image.prod.js");
+        Compiler = mod.Compiler || (window.MINDAR && window.MINDAR.IMAGE && window.MINDAR.IMAGE.Compiler);
+      }
+      const compiler = new Compiler();
+      await compiler.compileImageTargets(images, (p) => { msg.textContent = "Working… " + Math.round(p) + "%"; });
+      const buffer = await compiler.exportData();
+      dl.href = URL.createObjectURL(new Blob([buffer], { type: "application/octet-stream" }));
+      dl.style.display = "inline-block";
+      go.style.display = "none";
+      msg.textContent = "Done (" + files.join(", ") + "). Save the file, then upload targets.mind to the same place as index.html.";
+    } catch (e) {
+      msg.textContent = "Something went wrong: " + e.message;
+      go.disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>
