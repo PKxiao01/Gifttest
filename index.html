@@ -166,7 +166,8 @@
     scene.setAttribute("renderer", "colorManagement: true");
     scene.setAttribute("mindar-image",
       "imageTargetSrc: " + targetsUrl + "; maxTrack: 1; uiScanning: no; uiLoading: no; uiError: no; " +
-      "filterMinCF: 0.0001; filterBeta: 0.001");
+      // Steadier tracking: heavier smoothing, and keep the video up through ~2 s of brief tracking loss.
+      "filterMinCF: 0.00001; filterBeta: 0.0001; missTolerance: 60; warmupTolerance: 3");
 
     const cam = document.createElement("a-camera");
     cam.setAttribute("position", "0 0 0");
