@@ -4,23 +4,32 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1c1416">
-<title>A Box of Wishes</title>
+<title>Loved</title>
 
 <!--
   SETTINGS — the only part you need to edit.
-  Each line is one version of the print and the video it plays.
-  If you make a targets.mind file, the images must be in this same order.
+  POSTER: the image the camera recognizes.
+  NAMES: each person, where their name sits on the poster, and their video.
+    zone = [left, top, width, height] as fractions of the poster (0 to 1).
+    These were measured from your LOVED design; only change them if names move.
 -->
 <script>
-  const TITLE = "A Box of Wishes";
-  const SUBTITLE = "Point your camera at the print";
-  const TARGETS = [
-    { image: "target-1.jpg", video: "video-1.mp4" },  // the box (real)
-    { image: "target-2.jpg", video: "video-2.mp4" },  // placeholder
-    { image: "target-3.jpg", video: "video-3.mp4" },  // placeholder
+  const TITLE = "Loved";
+  const SUBTITLE = "Rub a name, then point your camera at the poster";
+  const POSTER = "poster.jpg";
+  const NAMES = [
+    { name: "Dad",        zone: [0.1984, 0.7842, 0.0722, 0.0406], video: "video-dad.mp4" },
+    { name: "Mom",        zone: [0.3427, 0.7842, 0.0824, 0.0406], video: "video-mom.mp4" },
+    { name: "Bradley",    zone: [0.4604, 0.7842, 0.1247, 0.0406], video: "video-bradley.mp4" },
+    { name: "Jenna",      zone: [0.6376, 0.7842, 0.0957, 0.0406], video: "video-jenna.mp4" },
+    { name: "Nanna & Pa", zone: [0.2259, 0.8515, 0.1608, 0.0400], video: "video-nanna-pa.mp4" },
+    { name: "KJ",         zone: [0.4557, 0.8515, 0.0565, 0.0400], video: "video-kj.mp4" },
+    { name: "Ryan",       zone: [0.5827, 0.8515, 0.0831, 0.0400], video: "video-ryan.mp4" },
   ];
-  // Change this whenever you change a target image, so phones re-learn them.
-  const TARGETS_VERSION = "v1";
+  // How much lighter a name must be than the others to count as "gone" (0.35 = under 35% of their ink).
+  const GONE_RATIO = 0.35;
+  // Change this whenever you change the poster image, so phones re-learn it.
+  const TARGETS_VERSION = "loved-v1";
 </script>
 
 <!-- Loaded in the background so the page shows instantly. -->
@@ -37,10 +46,11 @@
   body { background:transparent; }
   .screen { position:fixed; inset:0; z-index:20; display:flex; flex-direction:column; align-items:center;
     justify-content:center; text-align:center; gap:16px; padding:32px 24px;
-    background: radial-gradient(120% 80% at 50% 35%, #5a1820 0%, var(--bg) 70%); transition:opacity .4s; }
+    background: radial-gradient(120% 80% at 50% 35%, #4a3a2c 0%, var(--bg) 70%); transition:opacity .4s; }
   .screen.hide { opacity:0; pointer-events:none; }
   .rule { width:56px; height:1px; background:var(--gold); opacity:.7; }
-  h1 { font-style:italic; font-weight:normal; font-size:clamp(38px,11vw,56px); line-height:1.05; margin:0; color:var(--gold); }
+  h1 { font-weight:normal; letter-spacing:.12em; text-transform:uppercase; font-size:clamp(38px,12vw,58px);
+    line-height:1.05; margin:0; color:var(--ink); }
   p { margin:0; color:var(--muted); font: 15px/1.5 system-ui, sans-serif; max-width:290px; }
   button.main { margin-top:8px; appearance:none; border:1px solid var(--gold); background:transparent; color:var(--ink);
     font:500 15px system-ui, sans-serif; letter-spacing:.08em; text-transform:uppercase;
@@ -50,21 +60,28 @@
 
   #hint { position:fixed; left:50%; bottom:calc(28px + env(safe-area-inset-bottom)); transform:translateX(-50%); z-index:10;
     padding:10px 18px; border-radius:999px; background:rgba(20,12,14,.62); font:14px system-ui, sans-serif;
-    white-space:nowrap; display:none; transition:opacity .3s; }
-  #hint.on { display:block; } #hint.found { opacity:0; }
-  #player { position:fixed; inset:0; z-index:40; background:#000; display:flex; align-items:center; justify-content:center;
-    opacity:0; pointer-events:none; transition:opacity .45s ease; }
+    max-width:calc(100% - 32px); text-align:center; display:none; }
+  #hint.on { display:block; }
+
+  #player { position:fixed; inset:0; z-index:40; background:#000; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; opacity:0; pointer-events:none; transition:opacity .45s ease; }
   #player.on { opacity:1; pointer-events:auto; }
-  #player video { max-width:100%; max-height:100%; width:100%; height:100%; object-fit:contain; background:#000; }
-  #close { position:absolute; top:calc(14px + env(safe-area-inset-top)); left:14px; z-index:2; width:44px; height:44px;
+  #player video { width:100%; height:100%; object-fit:contain; background:#000; }
+  #who { position:absolute; top:calc(20px + env(safe-area-inset-top)); left:0; right:0; text-align:center;
+    font-size:22px; letter-spacing:.04em; color:var(--ink); pointer-events:none; z-index:2; }
+  #close { position:absolute; top:calc(14px + env(safe-area-inset-top)); left:14px; z-index:3; width:44px; height:44px;
     border-radius:50%; border:0; background:rgba(255,255,255,.14); color:#fff; font:22px/44px system-ui; padding:0; }
   #after { position:absolute; left:0; right:0; bottom:calc(36px + env(safe-area-inset-bottom)); z-index:2;
     display:none; justify-content:center; gap:12px; }
   #after.on { display:flex; }
   #after button { appearance:none; border:1px solid var(--gold); background:rgba(0,0,0,.55); color:var(--ink);
     font:500 14px system-ui; padding:12px 20px; border-radius:999px; }
-  #videos { position:fixed; left:0; top:0; width:2px; height:2px; opacity:0; pointer-events:none; overflow:hidden; }
-  #videos video { width:2px; height:2px; }
+
+  /* Test mode (add ?test to the link): zone boxes and live ink levels. */
+  #overlay { position:fixed; inset:0; z-index:15; pointer-events:none; }
+  #meters { position:fixed; top:calc(10px + env(safe-area-inset-top)); left:10px; z-index:16; display:none;
+    background:rgba(0,0,0,.65); padding:8px 10px; border-radius:10px; font:12px/1.5 ui-monospace, Menlo, monospace; color:#fff; }
+  #meters.on { display:block; }
 </style>
 </head>
 <body>
@@ -81,24 +98,26 @@
   <p id="startingText">Starting camera…</p>
 </div>
 
+<canvas id="overlay"></canvas>
+<div id="meters"></div>
 <div id="hint"></div>
-<div id="videos"></div>
 <div id="player">
+  <div id="who"></div>
   <button id="close" aria-label="Close">✕</button>
   <div id="after">
     <button id="again">Play again</button>
-    <button id="scan">Scan another</button>
+    <button id="scan">Back to camera</button>
   </div>
 </div>
 
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
+  const TEST = /[?&]test\b/.test(location.search);
   $("title").textContent = TITLE;
   $("subtitle").textContent = SUBTITLE;
-  $("hint").textContent = SUBTITLE;
   const startBtn = $("start"), status = $("status");
-  let targetsUrl = null, aspects = [], ready = false;
+  let targetsUrl = null, aspect = 1, ready = false;
 
   function showError(msg) {
     $("intro").classList.add("hide");
@@ -106,6 +125,7 @@
     $("startingText").textContent = msg;
   }
   window.addEventListener("error", (e) => { if (!ready) showError("Error: " + (e.message || "unknown") + ". Please reload."); });
+  function setHint(text) { $("hint").textContent = text; }
 
   function loadImage(src) {
     return new Promise((res, rej) => {
@@ -122,8 +142,8 @@
     });
   }
 
-  // Remember learned images on this phone so it only happens once.
-  const KEY = "targets-" + TARGETS_VERSION + "-" + TARGETS.map(t => t.image).join("|");
+  // Remember the learned poster on this phone so it only happens once.
+  const KEY = "targets-" + TARGETS_VERSION + "-" + POSTER;
   function idb() {
     return new Promise((res, rej) => {
       const r = indexedDB.open("ar-poster", 1);
@@ -142,8 +162,8 @@
   }
 
   async function prepare() {
-    const images = await Promise.all(TARGETS.map(t => loadImage(t.image)));
-    aspects = images.map(img => img.naturalHeight / img.naturalWidth);
+    const img = await loadImage(POSTER);
+    aspect = img.naturalHeight / img.naturalWidth;
 
     // 1) A ready-made targets.mind next to this page: instant.
     try {
@@ -156,7 +176,7 @@
     if (cached) { targetsUrl = URL.createObjectURL(new Blob([cached])); return; }
 
     // 3) Learn now (slow, one time per phone). Add targets.mind to skip this.
-    status.textContent = "Learning the print (one time only)… 0%";
+    status.textContent = "Learning the poster (one time only)… 0%";
     await scriptsLoaded();
     let Compiler = window.MINDAR && window.MINDAR.IMAGE && window.MINDAR.IMAGE.Compiler;
     if (!Compiler) {
@@ -164,48 +184,48 @@
       Compiler = mod.Compiler || (window.MINDAR && window.MINDAR.IMAGE && window.MINDAR.IMAGE.Compiler);
     }
     const compiler = new Compiler();
-    await compiler.compileImageTargets(images, (p) => {
-      status.textContent = "Learning the print (one time only)… " + Math.round(p) + "%";
+    await compiler.compileImageTargets([img], (p) => {
+      status.textContent = "Learning the poster (one time only)… " + Math.round(p) + "%";
     });
     const buffer = await compiler.exportData();
     await cacheSet(buffer);
     targetsUrl = URL.createObjectURL(new Blob([buffer]));
   }
 
-  // ---- recognition only: once a print is seen, show its video full screen ----
-  // One shared player. It's unlocked on the Begin tap by playing half a second of pure silence,
-  // so nothing is ever heard until a real video is chosen.
+  // ---------------- video player ----------------
+  // One shared player, unlocked on the Begin tap with half a second of pure silence.
   const SILENCE = "data:video/mp4;base64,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ZWRfcmVmPTAgbWVfcmFuZ2U9MTYgY2hyb21hX21lPTEgdHJlbGxpcz0wIDh4OGRjdD0wIGNxbT0wIGRlYWR6b25lPTIxLDExIGZhc3RfcHNraXA9MSBjaHJvbWFfcXBfb2Zmc2V0PTAgdGhyZWFkcz0xIGxvb2thaGVhZF90aHJlYWRzPTEgc2xpY2VkX3RocmVhZHM9MCBucj0wIGRlY2ltYXRlPTEgaW50ZXJsYWNlZD0wIGJsdXJheV9jb21wYXQ9MCBzdGl0Y2hhYmxlPTEgY29uc3RyYWluZWRfaW50cmE9MCBiZnJhbWVzPTAgd2VpZ2h0cD0wIGtleWludD0yNTAga2V5aW50X21pbj0xMCBzY2VuZWN1dD00MCBpbnRyYV9yZWZyZXNoPTAgcmNfbG9va2FoZWFkPTEwIHJjPWNyZiBtYnRyZWU9MSBjcmY9MjMuMCBxY29tcD0wLjYwIHFwbWluPTAgcXBtYXg9NjkgcXBzdGVwPTQgaXBfcmF0aW89MS40MCBhcT0xOjEuMDAAgAAAAA5liIQEv///D0UAASBfgAEYIAcBGCAHARggBwAAAAVBmiAS9QEYIAcBGCAHAAAABUGaQBL1ARggBwEYIAcAAAAFQZpgEfUBGCAHARggBwAAAAVBmoAQ9QEYIAcBGCAH";
-  let scene = null, current = -1, player = null;
+  let scene = null, anchor = null, player = null, current = -1;
+  let tracking = false, cooldownName = -1, cooldownUntil = 0;
 
   function arSystem() { return scene && scene.systems && scene.systems["mindar-image-system"]; }
-  function pauseScanning() { try { arSystem().pause(true); } catch (e) {} }    // keep camera on, stop looking
+  function pauseScanning() { try { arSystem().pause(true); } catch (e) {} }
   function resumeScanning() { try { arSystem().unpause(); } catch (e) {} }
 
   function openVideo(i) {
-    if (current !== -1) return;            // already playing something
+    if (current !== -1) return;
     current = i;
     pauseScanning();
-    player.src = TARGETS[i].video;
+    tracking = false;
+    $("who").textContent = NAMES[i].name;
+    player.src = NAMES[i].video;
     player.controls = true;
     $("after").classList.remove("on");
     $("player").classList.add("on");
-    $("hint").classList.add("found");
     player.play().catch(() => {});
   }
-
   function closeVideo() {
     if (current === -1) return;
     player.pause();
     player.controls = false;
     $("player").classList.remove("on");
     $("after").classList.remove("on");
-    $("hint").classList.remove("found");
+    // Don't replay the same person straight away while their name is still faded.
+    cooldownName = current; cooldownUntil = performance.now() + 8000;
     current = -1;
-    // short pause so the print in view doesn't instantly re-trigger
+    history.length = 0;
     setTimeout(resumeScanning, 600);
   }
-
   $("close").addEventListener("click", closeVideo);
   $("scan").addEventListener("click", closeVideo);
   $("again").addEventListener("click", () => {
@@ -215,30 +235,143 @@
     player.play().catch(() => {});
   });
 
+  // ---------------- name detection ----------------
+  // Once the poster is recognized, find each name's spot on the camera image and measure how much ink is there.
+  const sampler = document.createElement("canvas");
+  const sctx = sampler.getContext("2d", { willReadFrequently: true });
+  const overlay = $("overlay"), octx = overlay.getContext("2d");
+  const history = [];          // recent verdicts, to make sure a "gone" reading is steady
+  let camVideo = null, lastSample = 0;
+
+  function cameraVideo() {
+    if (camVideo && camVideo.isConnected) return camVideo;
+    camVideo = [...document.querySelectorAll("video")].find(v => !v.closest("#player")) || null;
+    return camVideo;
+  }
+
+  // poster fraction (u,v) -> screen point, via the tracked pose
+  function project(u, v, THREE, cam) {
+    const p = new THREE.Vector3(u - 0.5, (0.5 - v) * aspect, 0);
+    p.applyMatrix4(anchor.object3D.matrixWorld).project(cam);
+    const r = scene.canvas.getBoundingClientRect();
+    return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height };
+  }
+
+  function inkLevel(vid, box) {
+    // map screen box -> camera-video pixels
+    const vr = vid.getBoundingClientRect();
+    const sx = vid.videoWidth / vr.width, sy = vid.videoHeight / vr.height;
+    let x = (box.x0 - vr.left) * sx, y = (box.y0 - vr.top) * sy;
+    let w = (box.x1 - box.x0) * sx, h = (box.y1 - box.y0) * sy;
+    if (x < 0 || y < 0 || x + w > vid.videoWidth || y + h > vid.videoHeight || w < 4 || h < 3) return null;
+    const scale = Math.min(1, 160 / w);
+    const cw = Math.max(4, Math.round(w * scale)), ch = Math.max(3, Math.round(h * scale));
+    sampler.width = cw; sampler.height = ch;
+    sctx.drawImage(vid, x, y, w, h, 0, 0, cw, ch);
+    const d = sctx.getImageData(0, 0, cw, ch).data;
+    const g = new Array(cw * ch);
+    for (let i = 0, j = 0; i < d.length; i += 4, j++) g[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    const sorted = g.slice().sort((a, b) => a - b);
+    const paper = sorted[Math.floor(sorted.length * 0.85)];          // brightness of the paper here
+    const cut = paper - Math.max(35, paper * 0.3);                   // clearly darker than paper = ink
+    let ink = 0; for (const v of g) if (v < cut) ink++;
+    return ink / g.length;
+  }
+
+  function measure() {
+    const THREE = window.AFRAME && AFRAME.THREE, cam = scene && scene.camera, vid = cameraVideo();
+    if (!THREE || !cam || !vid || !vid.videoWidth) return null;
+    anchor.object3D.updateMatrixWorld(true);
+    return NAMES.map((n) => {
+      const [u, v, w, h] = n.zone;
+      const pts = [project(u, v, THREE, cam), project(u + w, v, THREE, cam),
+                   project(u, v + h, THREE, cam), project(u + w, v + h, THREE, cam)];
+      const box = { x0: Math.min(...pts.map(p => p.x)), x1: Math.max(...pts.map(p => p.x)),
+                    y0: Math.min(...pts.map(p => p.y)), y1: Math.max(...pts.map(p => p.y)) };
+      return { box, ink: inkLevel(vid, box) };
+    });
+  }
+
+  function decide(results) {
+    const levels = results.map(r => r.ink);
+    if (levels.some(l => l === null)) return { verdict: -1, reason: "Fit the whole poster on screen" };
+    const sorted = levels.slice().sort((a, b) => a - b);
+    const typical = sorted[Math.floor(sorted.length / 2)];            // median: most names are present
+    if (typical < 0.02) return { verdict: -1, reason: "Move closer or add light" };
+    let lowest = 0; levels.forEach((l, i) => { if (l < levels[lowest]) lowest = i; });
+    const gone = levels[lowest] < typical * GONE_RATIO;
+    return { verdict: gone ? lowest : -1, reason: gone ? "" : "Rub a name, then hold the poster in view", typical };
+  }
+
+  function drawTest(results, verdict) {
+    overlay.width = innerWidth * devicePixelRatio; overlay.height = innerHeight * devicePixelRatio;
+    overlay.style.width = innerWidth + "px"; overlay.style.height = innerHeight + "px";
+    octx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+    octx.clearRect(0, 0, innerWidth, innerHeight);
+    if (!results) return;
+    octx.lineWidth = 2; octx.font = "12px system-ui";
+    const lines = [];
+    results.forEach((r, i) => {
+      const b = r.box;
+      octx.strokeStyle = i === verdict ? "#ff4d4d" : "#4dff88";
+      octx.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
+      lines.push(NAMES[i].name.padEnd(11) + (r.ink === null ? "  off-screen" : (r.ink * 100).toFixed(1).padStart(6) + "% ink"));
+    });
+    $("meters").textContent = "";
+    lines.forEach(l => { const d = document.createElement("div"); d.textContent = l; $("meters").appendChild(d); });
+  }
+
+  function loop(t) {
+    requestAnimationFrame(loop);
+    if (!tracking || current !== -1) { if (TEST) drawTest(null); return; }
+    if (t - lastSample < 120) return;              // about 8 checks per second
+    lastSample = t;
+    const results = measure();
+    if (!results) return;
+    const { verdict, reason } = decide(results);
+    if (TEST) drawTest(results, verdict);
+    setHint(verdict === -1 ? reason : "Found " + NAMES[verdict].name + "…");
+
+    history.push(verdict);
+    if (history.length > 8) history.shift();
+    // Need the same name read as gone in 6 of the last 8 checks.
+    if (verdict !== -1 && !TEST && history.filter(v => v === verdict).length >= 6) {
+      if (verdict === cooldownName && performance.now() < cooldownUntil) return;
+      openVideo(verdict);
+    }
+  }
+
   function buildScene() {
     scene = document.createElement("a-scene");
     scene.setAttribute("loading-screen", "enabled: false");
     scene.setAttribute("vr-mode-ui", "enabled: false");
     scene.setAttribute("device-orientation-permission-ui", "enabled: false");
     scene.setAttribute("mindar-image",
-      "imageTargetSrc: " + targetsUrl + "; maxTrack: 1; uiScanning: no; uiLoading: no; uiError: no; warmupTolerance: 4");
+      "imageTargetSrc: " + targetsUrl + "; maxTrack: 1; uiScanning: no; uiLoading: no; uiError: no; " +
+      "filterMinCF: 0.0001; filterBeta: 0.001; missTolerance: 10; warmupTolerance: 4");
 
     const cam = document.createElement("a-camera");
     cam.setAttribute("position", "0 0 0");
     cam.setAttribute("look-controls", "enabled: false");
     scene.appendChild(cam);
 
-    TARGETS.forEach((t, i) => {
-      const anchor = document.createElement("a-entity");
-      anchor.setAttribute("mindar-image-target", "targetIndex: " + i);
-      anchor.addEventListener("targetFound", () => openVideo(i));
-      scene.appendChild(anchor);
+    anchor = document.createElement("a-entity");
+    anchor.setAttribute("mindar-image-target", "targetIndex: 0");
+    anchor.addEventListener("targetFound", () => { tracking = true; history.length = 0; });
+    anchor.addEventListener("targetLost", () => {
+      tracking = false; history.length = 0;
+      if (current === -1) setHint(SUBTITLE);
+      if (TEST) drawTest(null);
     });
+    scene.appendChild(anchor);
 
     scene.addEventListener("arReady", () => {
       ready = true;
       $("starting").classList.add("hide");
+      setHint(SUBTITLE);
       $("hint").classList.add("on");
+      if (TEST) $("meters").classList.add("on");
+      requestAnimationFrame(loop);
     });
     scene.addEventListener("arError", () =>
       showError("The camera couldn't start. Allow camera access for this site in your browser settings, then reload."));
