@@ -28,6 +28,8 @@
   ];
   // How much lighter a name must be than the others to count as "gone" (0.35 = under 35% of their ink).
   const GONE_RATIO = 0.35;
+  // Whose video plays when every name is still there.
+  const ALL_PRESENT = "Ryan";
   // Change this whenever you change the poster image, so phones re-learn it.
   const TARGETS_VERSION = "loved-v1";
 </script>
@@ -114,6 +116,7 @@
 (function () {
   const $ = (id) => document.getElementById(id);
   const TEST = /[?&]test\b/.test(location.search);
+  const defaultIndex = Math.max(0, NAMES.findIndex(n => n.name === ALL_PRESENT));
   $("title").textContent = TITLE;
   $("subtitle").textContent = SUBTITLE;
   const startBtn = $("start"), status = $("status");
@@ -300,7 +303,8 @@
     if (typical < 0.02) return { verdict: -1, reason: "Move closer or add light" };
     let lowest = 0; levels.forEach((l, i) => { if (l < levels[lowest]) lowest = i; });
     const gone = levels[lowest] < typical * GONE_RATIO;
-    return { verdict: gone ? lowest : -1, reason: gone ? "" : "Rub a name, then hold the poster in view", typical };
+    // -2 = every name is there (plays the ALL_PRESENT video after a steady read)
+    return { verdict: gone ? lowest : -2, reason: "Hold steady…", typical };
   }
 
   function drawTest(results, verdict) {
@@ -330,14 +334,20 @@
     if (!results) return;
     const { verdict, reason } = decide(results);
     if (TEST) drawTest(results, verdict);
-    setHint(verdict === -1 ? reason : "Found " + NAMES[verdict].name + "…");
+    setHint(verdict < 0 ? reason : "Found " + NAMES[verdict].name + "…");
 
     history.push(verdict);
-    if (history.length > 8) history.shift();
-    // Need the same name read as gone in 6 of the last 8 checks.
-    if (verdict !== -1 && !TEST && history.filter(v => v === verdict).length >= 6) {
-      if (verdict === cooldownName && performance.now() < cooldownUntil) return;
-      openVideo(verdict);
+    if (history.length > 12) history.shift();
+    if (TEST) return;
+    const recent = history.slice(-8);
+    let pick = -1;
+    // A missing name: the same name read as gone in 6 of the last 8 checks (about 1 second).
+    if (verdict >= 0 && recent.filter(v => v === verdict).length >= 6) pick = verdict;
+    // All names present: 12 steady checks in a row (about 1.5 seconds), so a rubbed name always gets its chance first.
+    else if (verdict === -2 && history.length === 12 && history.every(v => v === -2)) pick = defaultIndex;
+    if (pick !== -1) {
+      if (pick === cooldownName && performance.now() < cooldownUntil) return;
+      openVideo(pick);
     }
   }
 
