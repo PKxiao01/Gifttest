@@ -98,7 +98,7 @@
   $("subtitle").textContent = SUBTITLE;
   $("hint").textContent = SUBTITLE;
   const startBtn = $("start"), status = $("status");
-  let targetsUrl = null, aspects = [], videos = [], ready = false;
+  let targetsUrl = null, aspects = [], ready = false;
 
   function showError(msg) {
     $("intro").classList.add("hide");
@@ -173,7 +173,10 @@
   }
 
   // ---- recognition only: once a print is seen, show its video full screen ----
-  let scene = null, current = -1;
+  // One shared player. It's unlocked on the Begin tap by playing half a second of pure silence,
+  // so nothing is ever heard until a real video is chosen.
+  const SILENCE = "data:video/mp4;base64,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ZWRfcmVmPTAgbWVfcmFuZ2U9MTYgY2hyb21hX21lPTEgdHJlbGxpcz0wIDh4OGRjdD0wIGNxbT0wIGRlYWR6b25lPTIxLDExIGZhc3RfcHNraXA9MSBjaHJvbWFfcXBfb2Zmc2V0PTAgdGhyZWFkcz0xIGxvb2thaGVhZF90aHJlYWRzPTEgc2xpY2VkX3RocmVhZHM9MCBucj0wIGRlY2ltYXRlPTEgaW50ZXJsYWNlZD0wIGJsdXJheV9jb21wYXQ9MCBzdGl0Y2hhYmxlPTEgY29uc3RyYWluZWRfaW50cmE9MCBiZnJhbWVzPTAgd2VpZ2h0cD0wIGtleWludD0yNTAga2V5aW50X21pbj0xMCBzY2VuZWN1dD00MCBpbnRyYV9yZWZyZXNoPTAgcmNfbG9va2FoZWFkPTEwIHJjPWNyZiBtYnRyZWU9MSBjcmY9MjMuMCBxY29tcD0wLjYwIHFwbWluPTAgcXBtYXg9NjkgcXBzdGVwPTQgaXBfcmF0aW89MS40MCBhcT0xOjEuMDAAgAAAAA5liIQEv///D0UAASBfgAEYIAcBGCAHARggBwAAAAVBmiAS9QEYIAcBGCAHAAAABUGaQBL1ARggBwEYIAcAAAAFQZpgEfUBGCAHARggBwAAAAVBmoAQ9QEYIAcBGCAH";
+  let scene = null, current = -1, player = null;
 
   function arSystem() { return scene && scene.systems && scene.systems["mindar-image-system"]; }
   function pauseScanning() { try { arSystem().pause(true); } catch (e) {} }    // keep camera on, stop looking
@@ -183,23 +186,18 @@
     if (current !== -1) return;            // already playing something
     current = i;
     pauseScanning();
-    const v = videos[i];
-    v.currentTime = 0;
-    v.controls = true;
-    v.style.width = ""; v.style.height = "";
-    $("player").insertBefore(v, $("after"));
+    player.src = TARGETS[i].video;
+    player.controls = true;
     $("after").classList.remove("on");
     $("player").classList.add("on");
     $("hint").classList.add("found");
-    v.play().catch(() => {});
+    player.play().catch(() => {});
   }
 
   function closeVideo() {
     if (current === -1) return;
-    const v = videos[current];
-    v.pause();
-    v.controls = false;
-    $("videos").appendChild(v);
+    player.pause();
+    player.controls = false;
     $("player").classList.remove("on");
     $("after").classList.remove("on");
     $("hint").classList.remove("found");
@@ -213,8 +211,8 @@
   $("again").addEventListener("click", () => {
     if (current === -1) return;
     $("after").classList.remove("on");
-    videos[current].currentTime = 0;
-    videos[current].play().catch(() => {});
+    player.currentTime = 0;
+    player.play().catch(() => {});
   });
 
   function buildScene() {
@@ -254,22 +252,16 @@
   }
 
   startBtn.addEventListener("click", () => {
-    // Create and unlock the videos inside the tap so sound is allowed.
-    const holder = $("videos");
-    videos = TARGETS.map((t, i) => {
-      const v = document.createElement("video");
-      v.src = t.video;
-      v.preload = "metadata";   // only fetch a video fully when it's about to play
-      v.setAttribute("playsinline", "");
-      v.setAttribute("webkit-playsinline", "");
-      v.addEventListener("ended", () => { if (current === i) $("after").classList.add("on"); });
-      holder.appendChild(v);
-      // Unlock sound silently: start and stop in the same instant, before any audio can play.
-      const p = v.play();
-      v.pause();
-      if (p) p.catch(() => {});
-      return v;
-    });
+    // Unlock sound inside the tap, silently.
+    player = document.createElement("video");
+    player.setAttribute("playsinline", "");
+    player.setAttribute("webkit-playsinline", "");
+    player.preload = "auto";
+    player.src = SILENCE;
+    player.addEventListener("ended", () => { if (current !== -1) $("after").classList.add("on"); });
+    $("player").insertBefore(player, $("after"));
+    const p = player.play();
+    if (p) p.catch(() => {});
     $("intro").classList.add("hide");
     $("starting").classList.remove("hide");
     buildScene();
