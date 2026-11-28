@@ -30,8 +30,11 @@
 <style>
   :root { --ink:#f6efe4; --muted:rgba(246,239,228,.7); --gold:#d8b46a; --bg:#1c1416; }
   * { box-sizing: border-box; }
-  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); overflow:hidden;
+  /* Background only on <html>: the camera feed sits behind the page, so <body> must stay see-through. */
+  html { background:var(--bg); }
+  html, body { margin:0; height:100%; color:var(--ink); overflow:hidden;
     font-family: Georgia, "Times New Roman", serif; -webkit-font-smoothing:antialiased; }
+  body { background:transparent; }
   .screen { position:fixed; inset:0; z-index:20; display:flex; flex-direction:column; align-items:center;
     justify-content:center; text-align:center; gap:16px; padding:32px 24px;
     background: radial-gradient(120% 80% at 50% 35%, #5a1820 0%, var(--bg) 70%); transition:opacity .4s; }
@@ -54,7 +57,6 @@
   #sound.on { display:block; }
   #videos { position:fixed; left:0; top:0; width:2px; height:2px; opacity:0; pointer-events:none; overflow:hidden; }
   #videos video { width:2px; height:2px; }
-  a-scene, .a-canvas { position:fixed !important; inset:0; }
 </style>
 </head>
 <body>
@@ -160,7 +162,6 @@
     const scene = document.createElement("a-scene");
     // No A-Frame loading screen (that was the blue screen with dots).
     scene.setAttribute("loading-screen", "enabled: false");
-    scene.setAttribute("embedded", "");
     scene.setAttribute("vr-mode-ui", "enabled: false");
     scene.setAttribute("device-orientation-permission-ui", "enabled: false");
     scene.setAttribute("renderer", "colorManagement: true");
