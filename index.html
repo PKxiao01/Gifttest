@@ -52,9 +52,17 @@
     padding:10px 18px; border-radius:999px; background:rgba(20,12,14,.62); font:14px system-ui, sans-serif;
     white-space:nowrap; display:none; transition:opacity .3s; }
   #hint.on { display:block; } #hint.found { opacity:0; }
-  #sound { position:fixed; top:calc(16px + env(safe-area-inset-top)); right:16px; z-index:10; display:none; width:44px; height:44px;
-    border-radius:50%; border:0; background:rgba(20,12,14,.55); color:var(--ink); font-size:18px; }
-  #sound.on { display:block; }
+  #player { position:fixed; inset:0; z-index:40; background:#000; display:flex; align-items:center; justify-content:center;
+    opacity:0; pointer-events:none; transition:opacity .45s ease; }
+  #player.on { opacity:1; pointer-events:auto; }
+  #player video { max-width:100%; max-height:100%; width:100%; height:100%; object-fit:contain; background:#000; }
+  #close { position:absolute; top:calc(14px + env(safe-area-inset-top)); left:14px; z-index:2; width:44px; height:44px;
+    border-radius:50%; border:0; background:rgba(255,255,255,.14); color:#fff; font:22px/44px system-ui; padding:0; }
+  #after { position:absolute; left:0; right:0; bottom:calc(36px + env(safe-area-inset-bottom)); z-index:2;
+    display:none; justify-content:center; gap:12px; }
+  #after.on { display:flex; }
+  #after button { appearance:none; border:1px solid var(--gold); background:rgba(0,0,0,.55); color:var(--ink);
+    font:500 14px system-ui; padding:12px 20px; border-radius:999px; }
   #videos { position:fixed; left:0; top:0; width:2px; height:2px; opacity:0; pointer-events:none; overflow:hidden; }
   #videos video { width:2px; height:2px; }
 </style>
@@ -74,8 +82,14 @@
 </div>
 
 <div id="hint"></div>
-<button id="sound" aria-label="Mute">🔊</button>
 <div id="videos"></div>
+<div id="player">
+  <button id="close" aria-label="Close">✕</button>
+  <div id="after">
+    <button id="again">Play again</button>
+    <button id="scan">Scan another</button>
+  </div>
+</div>
 
 <script>
 (function () {
@@ -84,7 +98,7 @@
   $("subtitle").textContent = SUBTITLE;
   $("hint").textContent = SUBTITLE;
   const startBtn = $("start"), status = $("status");
-  let targetsUrl = null, aspects = [], videos = [], muted = false, ready = false;
+  let targetsUrl = null, aspects = [], videos = [], ready = false;
 
   function showError(msg) {
     $("intro").classList.add("hide");
@@ -158,17 +172,58 @@
     targetsUrl = URL.createObjectURL(new Blob([buffer]));
   }
 
+  // ---- recognition only: once a print is seen, show its video full screen ----
+  let scene = null, current = -1;
+
+  function arSystem() { return scene && scene.systems && scene.systems["mindar-image-system"]; }
+  function pauseScanning() { try { arSystem().pause(true); } catch (e) {} }    // keep camera on, stop looking
+  function resumeScanning() { try { arSystem().unpause(); } catch (e) {} }
+
+  function openVideo(i) {
+    if (current !== -1) return;            // already playing something
+    current = i;
+    pauseScanning();
+    const v = videos[i];
+    v.currentTime = 0;
+    v.controls = true;
+    v.style.width = ""; v.style.height = "";
+    $("player").insertBefore(v, $("after"));
+    $("after").classList.remove("on");
+    $("player").classList.add("on");
+    $("hint").classList.add("found");
+    v.play().catch(() => {});
+  }
+
+  function closeVideo() {
+    if (current === -1) return;
+    const v = videos[current];
+    v.pause();
+    v.controls = false;
+    $("videos").appendChild(v);
+    $("player").classList.remove("on");
+    $("after").classList.remove("on");
+    $("hint").classList.remove("found");
+    current = -1;
+    // short pause so the print in view doesn't instantly re-trigger
+    setTimeout(resumeScanning, 600);
+  }
+
+  $("close").addEventListener("click", closeVideo);
+  $("scan").addEventListener("click", closeVideo);
+  $("again").addEventListener("click", () => {
+    if (current === -1) return;
+    $("after").classList.remove("on");
+    videos[current].currentTime = 0;
+    videos[current].play().catch(() => {});
+  });
+
   function buildScene() {
-    const scene = document.createElement("a-scene");
-    // No A-Frame loading screen (that was the blue screen with dots).
+    scene = document.createElement("a-scene");
     scene.setAttribute("loading-screen", "enabled: false");
     scene.setAttribute("vr-mode-ui", "enabled: false");
     scene.setAttribute("device-orientation-permission-ui", "enabled: false");
-    scene.setAttribute("renderer", "colorManagement: true");
     scene.setAttribute("mindar-image",
-      "imageTargetSrc: " + targetsUrl + "; maxTrack: 1; uiScanning: no; uiLoading: no; uiError: no; " +
-      // Steadier tracking: heavier smoothing, and keep the video up through ~2 s of brief tracking loss.
-      "filterMinCF: 0.00001; filterBeta: 0.0001; missTolerance: 60; warmupTolerance: 3");
+      "imageTargetSrc: " + targetsUrl + "; maxTrack: 1; uiScanning: no; uiLoading: no; uiError: no; warmupTolerance: 4");
 
     const cam = document.createElement("a-camera");
     cam.setAttribute("position", "0 0 0");
@@ -178,20 +233,7 @@
     TARGETS.forEach((t, i) => {
       const anchor = document.createElement("a-entity");
       anchor.setAttribute("mindar-image-target", "targetIndex: " + i);
-      const plane = document.createElement("a-video");
-      plane.setAttribute("src", "#ar-video-" + i);   // videos live outside <a-assets>, so nothing waits on them
-      plane.setAttribute("width", "1");
-      plane.setAttribute("height", String(aspects[i]));
-      anchor.appendChild(plane);
-      anchor.addEventListener("targetFound", () => {
-        videos.forEach((v, j) => { if (j !== i) v.pause(); });
-        videos[i].play().catch(() => {});
-        $("hint").classList.add("found");
-      });
-      anchor.addEventListener("targetLost", () => {
-        videos[i].pause();
-        $("hint").classList.remove("found");
-      });
+      anchor.addEventListener("targetFound", () => openVideo(i));
       scene.appendChild(anchor);
     });
 
@@ -199,7 +241,6 @@
       ready = true;
       $("starting").classList.add("hide");
       $("hint").classList.add("on");
-      $("sound").classList.add("on");
     });
     scene.addEventListener("arError", () =>
       showError("The camera couldn't start. Allow camera access for this site in your browser settings, then reload."));
@@ -217,13 +258,11 @@
     const holder = $("videos");
     videos = TARGETS.map((t, i) => {
       const v = document.createElement("video");
-      v.id = "ar-video-" + i;
       v.src = t.video;
-      v.loop = true;
       v.preload = "auto";
-      v.crossOrigin = "anonymous";
       v.setAttribute("playsinline", "");
       v.setAttribute("webkit-playsinline", "");
+      v.addEventListener("ended", () => { if (current === i) $("after").classList.add("on"); });
       holder.appendChild(v);
       const p = v.play();
       if (p) p.then(() => v.pause()).catch(() => {});
@@ -232,12 +271,6 @@
     $("intro").classList.add("hide");
     $("starting").classList.remove("hide");
     buildScene();
-  });
-
-  $("sound").addEventListener("click", () => {
-    muted = !muted;
-    videos.forEach(v => v.muted = muted);
-    $("sound").textContent = muted ? "🔇" : "🔊";
   });
 
   Promise.all([prepare(), scriptsLoaded()]).then(() => {
