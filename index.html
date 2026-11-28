@@ -259,13 +259,15 @@
     videos = TARGETS.map((t, i) => {
       const v = document.createElement("video");
       v.src = t.video;
-      v.preload = "auto";
+      v.preload = "metadata";   // only fetch a video fully when it's about to play
       v.setAttribute("playsinline", "");
       v.setAttribute("webkit-playsinline", "");
       v.addEventListener("ended", () => { if (current === i) $("after").classList.add("on"); });
       holder.appendChild(v);
+      // Unlock sound silently: start and stop in the same instant, before any audio can play.
       const p = v.play();
-      if (p) p.then(() => v.pause()).catch(() => {});
+      v.pause();
+      if (p) p.catch(() => {});
       return v;
     });
     $("intro").classList.add("hide");
