@@ -10,28 +10,32 @@
   SETTINGS — the only part you need to edit.
   POSTER: the image the camera recognizes.
   NAMES: each person, where their name sits on the poster, and their video.
-    zone = [left, top, width, height] as fractions of the poster (0 to 1).
+    zone = [left, top, width, height] as fractions of the poster (0 to 1); null = not on the poster yet.
+    ink = how dark that name normally reads (measured from the photo with every name present).
     These were measured from your LOVED design; only change them if names move.
 -->
 <script>
   const TITLE = "Loved";
   const SUBTITLE = "Rub a name, then point your camera at the poster";
   const POSTER = "poster.jpg";
+  // The ready-made recognition file for this poster (made with make-targets.html). Older files are ignored.
+  const TARGETS_FILE = "targets-loved3.mind";
   const NAMES = [
-    { name: "Dad",      zone: [0.0706, 0.9090, 0.0731, 0.0430], video: "dad.mov" },
-    { name: "Mom",      zone: [0.1856, 0.9090, 0.0800, 0.0410], video: "mom.MOV" },
-    { name: "Nanna",    zone: [0.3069, 0.9095, 0.0969, 0.0410], video: "nanna.mov" },
-    { name: "Pa",       zone: [0.4450, 0.9085, 0.0563, 0.0420], video: "pa.MOV" },
-    { name: "Bradley",  zone: [0.5431, 0.9070, 0.1125, 0.0465], video: "bradley.mov" },
-    { name: "Jenna",    zone: [0.6969, 0.9095, 0.0900, 0.0410], video: "jenna.mov" },
-    { name: "Ryan",     zone: [0.8281, 0.9080, 0.0813, 0.0455], video: "ryan.mov" },
+    { name: "Mom",      zone: [0.0688, 0.8815, 0.1281, 0.0580], ink: 0.150, video: "mom.MOV" },
+    { name: "Dad",      zone: [0.1981, 0.9145, 0.0694, 0.0400], ink: 0.180, video: "dad.mov" },
+    { name: "Bradley",  zone: [0.2938, 0.8765, 0.1275, 0.0435], ink: 0.193, video: "bradley.mov" },
+    { name: "Jenna",    zone: [0.4169, 0.9195, 0.1062, 0.0595], ink: 0.163, video: "jenna.mov" },
+    { name: "Ryan",     zone: [0.5256, 0.8765, 0.0788, 0.0480], ink: 0.189, video: "ryan.mov" },
+    // Nanna and Pa: names not written on the poster yet, so they are in the carousel only (zone: null).
+    { name: "Nanna",    zone: null, video: "nanna.mov" },
+    { name: "Pa",       zone: null, video: "pa.MOV" },
   ];
   // How much lighter a name must be than the others to count as "gone" (0.35 = under 35% of their ink).
   const GONE_RATIO = 0.35;
   // Whose video plays when every name is still there.
   const ALL_PRESENT = "Ryan";
   // Change this whenever you change the poster image, so phones re-learn it.
-  const TARGETS_VERSION = "loved-v2";
+  const TARGETS_VERSION = "loved-v3";
 </script>
 
 <!-- Loaded in the background so the page shows instantly. -->
@@ -135,7 +139,7 @@
   <p id="subtitle"></p>
   <button id="start" class="main" disabled>Loading…</button>
   <div id="status"></div>
-  <div id="build">version: carousel 3</div>
+  <div id="build">version: real poster 2</div>
 </div>
 
 <div id="starting" class="screen hide">
@@ -221,17 +225,17 @@
     const img = await loadImage(POSTER);
     aspect = img.naturalHeight / img.naturalWidth;
 
-    // 1) A ready-made targets.mind next to this page: instant.
+    // 1) The ready-made targets file next to this page: instant.
     try {
-      const r = await fetch("targets.mind", { method: "HEAD", cache: "no-store" });
-      if (r.ok) { targetsUrl = "targets.mind"; return; }
+      const r = await fetch(TARGETS_FILE, { method: "HEAD", cache: "no-store" });
+      if (r.ok) { targetsUrl = TARGETS_FILE; return; }
     } catch (e) {}
 
     // 2) Already learned on this phone.
     const cached = await cacheGet();
     if (cached) { targetsUrl = URL.createObjectURL(new Blob([cached])); return; }
 
-    // 3) Learn now (slow, one time per phone). Add targets.mind to skip this.
+    // 3) Learn now (slow, one time per phone). Add the targets file to skip this.
     status.textContent = "Learning the poster (one time only)… 0%";
     await scriptsLoaded();
     let Compiler = window.MINDAR && window.MINDAR.IMAGE && window.MINDAR.IMAGE.Compiler;
@@ -388,6 +392,7 @@
     if (!THREE || !cam || !vid || !vid.videoWidth) return null;
     anchor.object3D.updateMatrixWorld(true);
     return NAMES.map((n) => {
+      if (!n.zone) return null;                  // not on the poster yet
       const [u, v, w, h] = n.zone;
       const pts = [project(u, v, THREE, cam), project(u + w, v, THREE, cam),
                    project(u, v + h, THREE, cam), project(u + w, v + h, THREE, cam)];
@@ -398,13 +403,17 @@
   }
 
   function decide(results) {
-    const levels = results.map(r => r.ink);
-    if (levels.some(l => l === null)) return { verdict: -1, reason: "Fit the whole poster on screen" };
+    const idx = results.map((r, i) => r ? i : -1).filter(i => i >= 0);   // names that are on the poster
+    if (idx.some(i => results[i].ink === null)) return { verdict: -1, reason: "Fit the whole poster on screen" };
+    const raw = idx.map(i => results[i].ink);
+    if (raw.slice().sort((a, b) => a - b)[Math.floor(raw.length / 2)] < 0.02) return { verdict: -1, reason: "Move closer or add light" };
+    // Compare each name with how dark it normally is, so small or thin handwriting doesn't look "gone".
+    const levels = idx.map(i => results[i].ink / (NAMES[i].ink || 0.15));
     const sorted = levels.slice().sort((a, b) => a - b);
     const typical = sorted[Math.floor(sorted.length / 2)];            // median: most names are present
-    if (typical < 0.02) return { verdict: -1, reason: "Move closer or add light" };
-    let lowest = 0; levels.forEach((l, i) => { if (l < levels[lowest]) lowest = i; });
-    const gone = levels[lowest] < typical * GONE_RATIO;
+    let lo = 0; levels.forEach((l, k) => { if (l < levels[lo]) lo = k; });
+    const gone = levels[lo] < typical * GONE_RATIO;
+    const lowest = idx[lo];
     // -2 = every name is there (plays the ALL_PRESENT video after a steady read)
     return { verdict: gone ? lowest : -2, reason: "Hold steady…", typical };
   }
@@ -418,10 +427,12 @@
     octx.lineWidth = 2; octx.font = "12px system-ui";
     const lines = [];
     results.forEach((r, i) => {
+      if (!r) return;
       const b = r.box;
       octx.strokeStyle = i === verdict ? "#ff4d4d" : "#4dff88";
       octx.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
-      lines.push(NAMES[i].name.padEnd(11) + (r.ink === null ? "  off-screen" : (r.ink * 100).toFixed(1).padStart(6) + "% ink"));
+      lines.push(NAMES[i].name.padEnd(11) + (r.ink === null ? "  off-screen" : (r.ink * 100).toFixed(1).padStart(6) + "% ink" +
+        (NAMES[i].ink ? "  (" + Math.round(r.ink / NAMES[i].ink * 100) + "% of normal)" : "")));
     });
     $("meters").textContent = "";
     lines.forEach(l => { const d = document.createElement("div"); d.textContent = l; $("meters").appendChild(d); });
