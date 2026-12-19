@@ -142,7 +142,7 @@
   <p id="subtitle"></p>
   <button id="start" class="main" disabled>Loading…</button>
   <div id="status"></div>
-  <div id="build">version: real poster 4</div>
+  <div id="build">version: real poster 5</div>
 </div>
 
 <div id="starting" class="screen hide">
@@ -444,9 +444,24 @@
     overlay.style.width = innerWidth + "px"; overlay.style.height = innerHeight + "px";
     octx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
     octx.clearRect(0, 0, innerWidth, innerHeight);
-    if (!results) return;
+    if (!results) {
+      // Not locked on: still show the camera picture, so we can see what it's getting.
+      lastBoxes = [];
+      const vid = cameraVideo();
+      $("meters").textContent = "";
+      const d0 = document.createElement("div");
+      d0.textContent = current !== -1 ? "video playing" : "poster NOT recognized yet";
+      $("meters").appendChild(d0);
+      if (vid && vid.videoWidth) {
+        const d1 = document.createElement("div");
+        d1.textContent = "camera " + vid.videoWidth + "x" + vid.videoHeight;
+        $("meters").appendChild(d1);
+        drawDebugFrame(vid); $("meters").appendChild(dbg);
+      }
+      return;
+    }
     octx.lineWidth = 2; octx.font = "12px system-ui";
-    const lines = [];
+    const lines = ["poster recognized ✓"];
     results.forEach((r, i) => {
       if (!r) return;
       const b = r.box;
@@ -469,7 +484,10 @@
 
   function loop(t) {
     requestAnimationFrame(loop);
-    if (!tracking || current !== -1) { if (TEST) drawTest(null); return; }
+    if (!tracking || current !== -1) {
+      if (TEST && t - lastSample > 250) { lastSample = t; drawTest(null); }
+      return;
+    }
     if (t - lastSample < 120) return;              // about 8 checks per second
     lastSample = t;
     const results = measure();
