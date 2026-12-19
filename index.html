@@ -59,13 +59,15 @@
     padding:15px 34px; border-radius:999px; min-width:200px; }
   button.main:disabled { opacity:.45; }
   #status { font:13px/1.4 system-ui, sans-serif; color:var(--muted); min-height:1.4em; }
+  #build { position:absolute; bottom:calc(14px + env(safe-area-inset-bottom)); left:0; right:0; text-align:center;
+    font:11px system-ui, sans-serif; color:rgba(246,239,228,.35); letter-spacing:.04em; }
 
-  #hint { position:fixed; left:50%; bottom:calc(98px + env(safe-area-inset-bottom)); transform:translateX(-50%); z-index:10;
+  #hint { position:fixed; left:50%; bottom:calc(98px + env(safe-area-inset-bottom)); transform:translateX(-50%); z-index:1000001;
     padding:10px 18px; border-radius:999px; background:rgba(20,12,14,.62); font:14px system-ui, sans-serif;
     max-width:calc(100% - 32px); text-align:center; display:none; }
   #hint.on { display:block; }
 
-  #player { position:fixed; inset:0; z-index:40; background:#000; display:flex; flex-direction:column;
+  #player { position:fixed; inset:0; z-index:1000002; background:#000; display:flex; flex-direction:column;
     align-items:center; justify-content:center; opacity:0; pointer-events:none; transition:opacity .45s ease; }
   #player.on { opacity:1; pointer-events:auto; }
   #player video { width:100%; height:100%; object-fit:contain; background:#000; }
@@ -80,8 +82,11 @@
     font:500 14px system-ui; padding:12px 20px; border-radius:999px; }
 
 
+  /* The AR canvas never needs touches; keep it from blocking anything on top. */
+  a-scene, .a-canvas { pointer-events:none !important; }
+
   /* Manual fallback: swipe to a name, then press play. */
-  #picker { position:fixed; top:0; left:0; right:0; z-index:30; display:none;
+  #picker { position:fixed; top:0; left:0; right:0; z-index:1000001; display:none;
     padding:calc(12px + env(safe-area-inset-top)) 0 26px;
     background:linear-gradient(rgba(18,12,10,.78), rgba(18,12,10,.45) 60%, rgba(18,12,10,0)); }
   #picker.on { display:block; }
@@ -96,7 +101,7 @@
     transform:translateX(-50%); transition:width .25s ease; }
   .nm.sel::after { width:20px; }
   #playSel { position:fixed; left:50%; bottom:calc(26px + env(safe-area-inset-bottom)); transform:translateX(-50%);
-    z-index:30; display:none; align-items:center; justify-content:center; width:58px; height:58px; padding:0;
+    z-index:1000001; display:none; align-items:center; justify-content:center; width:58px; height:58px; padding:0;
     border-radius:50%; border:1px solid var(--gold); background:rgba(20,12,14,.55); color:var(--ink);
     -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); -webkit-tap-highlight-color:transparent;
     transition:transform .15s ease, background .15s ease; }
@@ -105,8 +110,8 @@
   #playSel svg { width:20px; height:20px; margin-left:3px; }
 
   /* Test mode (add ?test to the link): zone boxes and live ink levels. */
-  #overlay { position:fixed; inset:0; z-index:15; pointer-events:none; }
-  #meters { position:fixed; top:calc(92px + env(safe-area-inset-top)); left:10px; z-index:16; display:none;
+  #overlay { position:fixed; inset:0; z-index:1000000; pointer-events:none; }
+  #meters { position:fixed; top:calc(92px + env(safe-area-inset-top)); left:10px; z-index:1000001; display:none;
     background:rgba(0,0,0,.65); padding:8px 10px; border-radius:10px; font:12px/1.5 ui-monospace, Menlo, monospace; color:#fff; }
   #meters.on { display:block; }
 </style>
@@ -119,6 +124,7 @@
   <p id="subtitle"></p>
   <button id="start" class="main" disabled>Loading…</button>
   <div id="status"></div>
+  <div id="build">version: carousel 2</div>
 </div>
 
 <div id="starting" class="screen hide">
@@ -154,7 +160,15 @@
     $("starting").classList.remove("hide");
     $("startingText").textContent = msg;
   }
-  window.addEventListener("error", (e) => { if (!ready && !manualOnly) showError("Error: " + (e.message || "unknown") + ". Please reload."); });
+  // Only our own errors matter. Browsers (Chrome on iPhone, in-app browsers) inject their own scripts,
+  // and their harmless errors must never stop the page.
+  window.addEventListener("error", (e) => {
+    const msg = String(e.message || "");
+    if (/__gCrWeb|__firefox__|webkit\.messageHandlers|Script error/i.test(msg)) return;
+    const file = String(e.filename || "");
+    if (!file || !file.startsWith(location.origin + location.pathname.replace(/[^/]*$/, ""))) return;
+    console.error(e.error || msg);
+  });
   function setHint(text) { $("hint").textContent = text; }
 
   function loadImage(src) {
