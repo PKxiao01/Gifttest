@@ -21,17 +21,20 @@
   // The ready-made recognition file for this poster (made with make-targets.html). Older files are ignored.
   const TARGETS_FILE = "targets-loved3.mind";
   const NAMES = [
-    { name: "Mom",      zone: [0.0688, 0.8815, 0.1281, 0.0580], ink: 0.150, video: "mom.MOV" },
-    { name: "Dad",      zone: [0.1981, 0.9145, 0.0694, 0.0400], ink: 0.180, video: "dad.mov" },
-    { name: "Bradley",  zone: [0.2938, 0.8765, 0.1275, 0.0435], ink: 0.193, video: "bradley.mov" },
-    { name: "Jenna",    zone: [0.4169, 0.9195, 0.1062, 0.0595], ink: 0.163, video: "jenna.mov" },
-    { name: "Ryan",     zone: [0.5256, 0.8765, 0.0788, 0.0480], ink: 0.189, video: "ryan.mov" },
+    { name: "Mom",      zone: [0.0650, 0.8785, 0.1356, 0.0640], ink: 0.110, video: "mom.MOV" },
+    { name: "Dad",      zone: [0.1944, 0.9115, 0.0769, 0.0460], ink: 0.122, video: "dad.mov" },
+    { name: "Bradley",  zone: [0.2900, 0.8775, 0.1350, 0.0455], ink: 0.144, video: "bradley.mov" },
+    { name: "Jenna",    zone: [0.4131, 0.9165, 0.1138, 0.0655], ink: 0.121, video: "jenna.mov" },
+    { name: "Ryan",     zone: [0.5219, 0.8775, 0.0862, 0.0500], ink: 0.147, video: "ryan.mov" },
     // Nanna and Pa: names not written on the poster yet, so they are in the carousel only (zone: null).
     { name: "Nanna",    zone: null, video: "nanna.mov" },
     { name: "Pa",       zone: null, video: "pa.MOV" },
   ];
-  // How much lighter a name must be than the others to count as "gone" (0.35 = under 35% of their ink).
-  const GONE_RATIO = 0.35;
+  // A name counts as "gone" when it reads below this share of its normal darkness, compared with the others.
+  // Higher = more sensitive. 0.6 = it only needs to look 40% lighter than usual.
+  const GONE_RATIO = 0.6;
+  // Every name must read at least this share of normal before the "all present" video (Ryan) plays.
+  const ALL_PRESENT_MIN = 0.8;
   // Whose video plays when every name is still there.
   const ALL_PRESENT = "Ryan";
   // Change this whenever you change the poster image, so phones re-learn it.
@@ -139,7 +142,7 @@
   <p id="subtitle"></p>
   <button id="start" class="main" disabled>Loading…</button>
   <div id="status"></div>
-  <div id="build">version: real poster 2</div>
+  <div id="build">version: real poster 3</div>
 </div>
 
 <div id="starting" class="screen hide">
@@ -382,7 +385,7 @@
     for (let i = 0, j = 0; i < d.length; i += 4, j++) g[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
     const sorted = g.slice().sort((a, b) => a - b);
     const paper = sorted[Math.floor(sorted.length * 0.85)];          // brightness of the paper here
-    const cut = paper - Math.max(35, paper * 0.3);                   // clearly darker than paper = ink
+    const cut = paper - Math.max(45, paper * 0.38);                  // clearly dark = ink; faded grey does not count
     let ink = 0; for (const v of g) if (v < cut) ink++;
     return ink / g.length;
   }
@@ -415,7 +418,10 @@
     const gone = levels[lo] < typical * GONE_RATIO;
     const lowest = idx[lo];
     // -2 = every name is there (plays the ALL_PRESENT video after a steady read)
-    return { verdict: gone ? lowest : -2, reason: "Hold steady…", typical };
+    if (gone) return { verdict: lowest, reason: "Hold steady…", typical };
+    // Only call it "all present" when every name clearly reads as normal; otherwise keep looking.
+    if (levels[lo] >= typical * ALL_PRESENT_MIN) return { verdict: -2, reason: "Hold steady…", typical };
+    return { verdict: -1, reason: "Hold steady…", typical };
   }
 
   function drawTest(results, verdict) {
@@ -447,17 +453,17 @@
     if (!results) return;
     const { verdict, reason } = decide(results);
     if (TEST) drawTest(results, verdict);
-    setHint(verdict < 0 ? reason : "Found " + NAMES[verdict].name + "…");
+    setHint(reason);
 
     history.push(verdict);
-    if (history.length > 12) history.shift();
+    if (history.length > 16) history.shift();
     if (TEST) return;
-    const recent = history.slice(-8);
+    const recent = history.slice(-6);
     let pick = -1;
-    // A missing name: the same name read as gone in 6 of the last 8 checks (about 1 second).
-    if (verdict >= 0 && recent.filter(v => v === verdict).length >= 6) pick = verdict;
-    // All names present: 12 steady checks in a row (about 1.5 seconds), so a rubbed name always gets its chance first.
-    else if (verdict === -2 && history.length === 12 && history.every(v => v === -2)) pick = defaultIndex;
+    // A faded name: the same name read as gone in 4 of the last 6 checks (under a second).
+    if (verdict >= 0 && recent.filter(v => v === verdict).length >= 4) pick = verdict;
+    // All names present: 16 steady checks in a row (about 2 seconds), so a rubbed name always gets its chance first.
+    else if (verdict === -2 && history.length === 16 && history.every(v => v === -2)) pick = defaultIndex;
     if (pick !== -1) {
       if (pick === cooldownName && performance.now() < cooldownUntil) return;
       openVideo(pick);
