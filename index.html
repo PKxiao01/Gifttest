@@ -11,32 +11,24 @@
   POSTER: the image the camera recognizes.
   NAMES: each person, where their name sits on the poster, and their video.
     zone = [left, top, width, height] as fractions of the poster (0 to 1); null = not on the poster yet.
-    ink = how dark that name normally reads (measured from the photo with every name present).
-    These were measured from your LOVED design; only change them if names move.
+    Touching a name on the poster plays that person's video.
 -->
 <script>
   const TITLE = "Loved";
-  const SUBTITLE = "Rub a name, then point your camera at the poster";
+  const SUBTITLE = "Point your camera at the poster";
   const POSTER = "poster.jpg";
   // The ready-made recognition file for this poster (made with make-targets.html). Older files are ignored.
   const TARGETS_FILE = "targets-loved3.mind";
   const NAMES = [
-    { name: "Mom",      zone: [0.0650, 0.8785, 0.1356, 0.0640], ink: 0.110, video: "mom.MOV" },
-    { name: "Dad",      zone: [0.1944, 0.9115, 0.0769, 0.0460], ink: 0.122, video: "dad.mov" },
-    { name: "Bradley",  zone: [0.2900, 0.8775, 0.1350, 0.0455], ink: 0.144, video: "bradley.mov" },
-    { name: "Jenna",    zone: [0.4131, 0.9165, 0.1138, 0.0655], ink: 0.121, video: "jenna.mov" },
-    { name: "Ryan",     zone: [0.5219, 0.8775, 0.0862, 0.0500], ink: 0.147, video: "ryan.mov" },
+    { name: "Mom",      zone: [0.0650, 0.8785, 0.1356, 0.0640], video: "mom.MOV" },
+    { name: "Dad",      zone: [0.1944, 0.9115, 0.0769, 0.0460], video: "dad.mov" },
+    { name: "Bradley",  zone: [0.2900, 0.8775, 0.1350, 0.0455], video: "bradley.mov" },
+    { name: "Jenna",    zone: [0.4131, 0.9165, 0.1138, 0.0655], video: "jenna.mov" },
+    { name: "Ryan",     zone: [0.5219, 0.8775, 0.0862, 0.0500], video: "ryan.mov" },
     // Nanna and Pa: names not written on the poster yet, so they are in the carousel only (zone: null).
     { name: "Nanna",    zone: null, video: "nanna.mov" },
     { name: "Pa",       zone: null, video: "pa.MOV" },
   ];
-  // A name counts as "gone" when it reads below this share of its normal darkness, compared with the others.
-  // Higher = more sensitive. 0.6 = it only needs to look 40% lighter than usual.
-  const GONE_RATIO = 0.6;
-  // Every name must read at least this share of normal before the "all present" video (Ryan) plays.
-  const ALL_PRESENT_MIN = 0.8;
-  // Whose video plays when every name is still there.
-  const ALL_PRESENT = "Ryan";
   // Change this whenever you change the poster image, so phones re-learn it.
   const TARGETS_VERSION = "loved-v3";
 </script>
@@ -127,11 +119,6 @@
   #playSel:active { transform:translateX(-50%) scale(.92); background:rgba(216,180,106,.22); }
   #playSel svg { width:20px; height:20px; margin-left:3px; }
 
-  /* Test mode (add ?test to the link): zone boxes and live ink levels. */
-  #overlay { position:fixed; inset:0; z-index:1000000; pointer-events:none; }
-  #meters { position:fixed; top:calc(92px + env(safe-area-inset-top)); left:10px; z-index:1000001; display:none;
-    background:rgba(0,0,0,.65); padding:8px 10px; border-radius:10px; font:11px/1.45 ui-monospace, Menlo, monospace; color:#fff; max-width:calc(100% - 20px); }
-  #meters.on { display:block; }
 </style>
 </head>
 <body>
@@ -142,15 +129,13 @@
   <p id="subtitle"></p>
   <button id="start" class="main" disabled>Loading…</button>
   <div id="status"></div>
-  <div id="build">version: real poster 5</div>
+  <div id="build">version: touch 1</div>
 </div>
 
 <div id="starting" class="screen hide">
   <p id="startingText">Starting camera…</p>
 </div>
 
-<canvas id="overlay"></canvas>
-<div id="meters"></div>
 <div id="hint"></div>
 <button id="reveal" aria-label="Choose a name"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="2" cy="7" r="1.4" fill="currentColor"/><circle cx="7" cy="7" r="1.4" fill="currentColor"/><circle cx="12" cy="7" r="1.4" fill="currentColor"/></svg></button>
 <div id="picker"><div id="names" role="listbox" aria-label="Choose a name"></div></div>
@@ -167,8 +152,6 @@
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
-  const TEST = /[?&]test\b/.test(location.search);
-  const defaultIndex = Math.max(0, NAMES.findIndex(n => n.name === ALL_PRESENT));
   $("title").textContent = TITLE;
   $("subtitle").textContent = SUBTITLE;
   const startBtn = $("start"), status = $("status");
@@ -294,7 +277,7 @@
     player.controls = false;
     $("player").classList.remove("on");
     $("after").classList.remove("on");
-    // Don't replay the same person straight away while their name is still faded.
+    // Don't replay the same person straight away if a finger is still resting on their name.
     cooldownName = current; cooldownUntil = performance.now() + 8000;
     current = -1;
     history.length = 0;
@@ -303,7 +286,7 @@
   // ---------------- manual fallback: name carousel + play ----------------
   let manualOnly = false;
   const namesEl = $("names");
-  let sel = Math.max(0, NAMES.findIndex(n => n.name === ALL_PRESENT));
+  let sel = 0;
   NAMES.forEach((n, i) => {
     const b = document.createElement("button");
     b.type = "button"; b.className = "nm"; b.setAttribute("role", "option");
@@ -347,31 +330,62 @@
     player.play().catch(() => {});
   });
 
-  // ---------------- name detection ----------------
-  // Once the poster is recognized, find each name's spot on the camera image and measure how much ink is there.
-  const sampler = document.createElement("canvas");
-  const sctx = sampler.getContext("2d", { willReadFrequently: true });
-  const overlay = $("overlay"), octx = overlay.getContext("2d");
-  const history = [];          // recent verdicts, to make sure a "gone" reading is steady
-  let camVideo = null, lastSample = 0;
+  // ---------------- touch detection ----------------
+  // Once the poster is recognized, the strip with the names is sampled from the camera and lined up with a
+  // reference picture of that strip (taken from the real poster). A fingertip shows up as skin colour,
+  // which is redder than the cream paper, inside a name's area. The name nearest the fingertip plays.
+  const TPL = { x0: 48, y0: 1690, cell: 6, nx: 253, ny: 48, W: 1600, H: 2000 };
+  const TPL_N = TPL.nx * TPL.ny;
+  const TPL_C = (() => {                       // reference strip, mean removed
+    const b = atob("wcHDw8PExMTExcbGxMTDxMTFxcTFxcTExMXExMTExsbFxcXExcTExMPDw8TDw8PEw8TEw8XFxMTDw8TFxMPDxMXExMHDwsLCw8LDw8LDw8LBwcHBwMLCwcHAw8HCwcPDwcLAw8TCwcHBwMDAwMC/wcC/wL/AwMHBwcDBwcDBwsDAwMHCwsC/vsHBwMC/vr+/wL+9vr+/v728vr++vr++v769vr7Av7/Av7+/vb6+vr6+vb+6vb28vby9vL29vb29vb29vby8vLu8u7y8vLy8vby8u7u8u7q6urm6urm8ubm4uLi5urm3uLe4uLi5t7i5t7W1tbS1tre1tLSzs8HBw8LCwsPDw8XExMTFxcXFxcXFxsbExcbGxcPCxMbGxcXGxMbExMPDw8TDw8PDxMTEw8PFwsLExMTDw8PCxMXFxcTDxMPDw8PCw8PEwcHCwcHCwcHBwcDBwcLCwcHBwsDCwcHDwsPBwcHCwcG/wMDAwL/BwMDAv8LBwMDAv8C/v8HAwMC/v7/AwcC/wL7Av8C/v7++vb++vr28vL6+vr6+vb6+v7+/v76/v7++v7++vL69ur29u7y8vLu8vb66vb29vLy7ur27vLu8vLy6vLy7u7m6u7m5ubm4ubm5uLi4t7i5uLe4t7i3t7e3ubi2t7W2trW0tbS0tbSzsrG/wcPCwsTEw8LFxMXFxsTCxMXGxMbGxMXFxcTDxMPExMTFxsXFw8LDxMLDw8XExMPExMPFxcLDxMLCw8PDxMXFw8PEwsTCwsLEwsPCw8HBw8LAwMHAwMLBwMDCwsHCwMLAwsHCt8PCwMHCwsLBwcHAwMDBwcHAwMDBv8C/v76+v76/vr69vb69vr6/wMHAv8DAvr+/vr6/v72+vr6+v7++vr6/vb2+vb6+v769v7++vL29vLy+vr29vb6+vb28vL6+vr27vby8vb67u7y8u7u6vLq6u7ifu7q6ubi4ubi5t7i5ubm5uLi4uLe2t7a4t7e3tra2tbSzs7Wzs7GxwMHEw8LExMTDxMTFxrh0pYbHx8XFxsbGxcXFxMXFxcTExMTExMTGsajBxMPExcW5sLnFxsXExMXEw8PCw8TFxMTDxMLBwsLCwsLDw8LCwYOow8DBwsHCwsLDwsHBwcGnu7/Cv3PCwMDCwcHCwsLAwMHCwcHBwMDAwMDBwMHAvr+/vr6+vr60lKitvb2/v76/wL/Av7++v76+vr6/v8C+vbq0vr69vr6+wLu+vr6+vr29vb69vb29vby9vb2+vr28i4+7vLy6vLy7u7u7u7q8vJC3ubu6cLu8vLm5ubm5ube5uLm3uLi4uLm3t7e2trW1tra3tbSzsrS1s7OyscHBwsLDxMLExMLEw8XBdMR7x8W4v8e9tMG4xcS8w8K/u8TAu8TEuoCZpcTFwbvHd7OEw8TExL7Fw77EwsPFxcTEwsTDwsPDxMPDwsLCwsF+scTBwsHCwsLDwsG/wsDDrL7BwcF7v8DBwsO7wsG+wMHCwMDBwMG/v7+/wMHBwL/Av7++vr6/vGu9bLm/wb++v76+wL+/wMC/v729vsDAvbGNjJy/v7/Av4ynfL+9vr28vLu7vry9u7y8vL29vb27vJKXvbW9vLm6uLa6s6+4sr6zvLuxvnattru7upytu66luba2qaa2na+4tre3t7e3tre4tra1tbW0tbOysrLAwcDCwcLBwsLCw8PEv2l9sMeRtnaxb5GBiJqhoJCTjX+0faDBxMODdL2Tuql3wZJvp8PFxaeEsYywg8PFxMPEw8PEwsLDwsPBwsLCwsPCgLGgmZt2l6ahfqN8d5NyrYO3moG9b5KKwsGtnYm5c8CRuaF1wMDAv7++v8HAvr2+v76/wL6+vb5orIS+sqaUuYmSjpGnsZumoJuGsaKZvry2aYWxmriZhL6EfJm+vr69vb28vb6+vru7u7y9vb69uruPmJSZhYCNmI9vnXKFfHardLGUc7ttm2+7ua2obq2EpIGdpJ6JuWu0ube2tri2t7e2t7W1tbWzs7SzsrOxwcDBwsHCw8LCwsLDw798tnrBc8aEsYS5i6+GuaWDo6ScrJl+wcOdoKyGxcW7g8B6u3Ksk6HBgLtrwW+/w8PCw8PExMPCw8LCwsLDwMLAwICrbbS5gLyRnKyyjJqdnJqDt7J4t3fAeMDAv6CXwHnCvMO4fcHAwMC+vr/Av7+/v8C/v7++vr68apt+vXy8hKR1vXS4fq+ugJqbppB+lL29pJt8j7W8vXm9jZ1wvb6+vr2+vr+/vb27vL2+vby9v7u7jZhus7eMqoSgt6uFroiUo323o263drpyvLi4oKetd69vurmfj7hwt7e3tre3tre3tba1tbW1tbOzs7KyssDBwsLEwsLCwcHCxMW1d8KikZmmnr2Bsoijg4OXepqemqWXmL3ErY+spJe+vYCqeLKPwsPCvo+Ysa1twsLCwsPDw8PDw8LBwsHBwsDCwcCArnWfuHyzp3ysrIeXmpaTfql2e6dzvnPAwcGnc71vwZy/sW+8v7++v76/v7++vb6+v72+vr29u2nBgJV7r4yqc750u3qInXmamKmLqXm5vYqhuYOywKaaqXG/hb2+vr6+vr6+vry9vb28vby7u7y6uoyciYaniZ2qdKGlg6mGk5x6n3B3p3O1dbm4oHuDubWdkJqnmoy1ea+4uLe4t7e3trW2tra0tLW0s7OzsrLBwcLCw8PBwcHBwcPDwsTDxMTHxMXFxMLExMLDwsLBwsHBv8DFw8PBv8XBxMR7usC5xMLDwcOQoMWdmsHBw8LCw8PCw8LAwcLBwcLCwcG9h7y8r8G2usGztbq3t7u1ubW9r7m7tsC3wMHBvXG9sr61v8B1ur2/v7+/v7++v72/v76+v729vrWTt7yYsJquupu7m7adpqSYpaWuoqGmvr25mqi4obCNiqmlo7K9vr6/vr69vr6+vLy9vLy7vLu7vLaMrru4uru7urq7u7y9vb27urq4uru7u7q7ubq5uLmvgbi4ubi5urm3uLe3tra3tLW2tra2s7Oys7OysbGxwcHBwcPAwMHBwMLBwsPCxMTExcXFxcTDw8TDw8TDw8PDxMXExcPCw8PDxMKjsMTFw8LDwsOvosOyqMPCw8PDwsLDwsPCwsHBwcHCwsHBf67DwcHBwL+/v8DAwMDBwL+/vr6+v76/wL/At5y2wL/AwL6jpsC/v76/v7+/v7+/vr6+vr69vL28vby9vb68vr++vL+9vb28vL28vLu8vby8vLy8vLy7u7y7vLy7u7u8vb2+vb29vL28vb28vLu6vLyQoby7u7u5urq7u7u6urm6ubm5ubq7urq6ubi4t7a4oLa4tre4t7m4uLe3t7e1t7W2trWzs7KysrOxsbGyscDBwsPCwsLBwcDBwcLDw8PDw8TDxcTDw8PDw8LDwsLCxMPEw8PCw8PCw8PDw8PCw8HDxMPEw8TEwsLCwsPCwsLBwsLCwcHAwcC/wcDBwb/BwcHBwMC/wMDBwcHBwcC/v76/v8C+vr/AwMC/v7+/wL/Av7+/v8C+v76/v7++vr6+vr++vr29v729vr6+vr2/vb29vr2+vL29vLy8vLu8vb29vby9vb29vLu9vLu7vLu8vby9vLu8u7y7vLu7u7u8uru7u7q6ubq7u7q7ury7u7q6ubi5ubi5urm5ubi6ube4ube4uLe5ubi2tre2tbW2uLW1tLOysrKzsrGysbDAwcHBwcLBwMHBwMLCwsPExMPCxcXDw8TEwsLCwsPCwsLDw8LBwsPDxMPDw8TExMPBw8PDw8LExMHCwcLCwsLEwcLCwcDAwMC/v7q0wMG/v8HAwL+/wMHAwcDAwMDAv7++v72+vL6/v7+/v76+v8DBwMG/vr7AwMC/vr++vr+/vb2+vr69vb66rrK+vry8vLy8vL6+vr+9vby8vL29vby8vby+vb2+vLy8vb29vLu8vb28vLy8vLu8vLy9vLq7vLy7u7u6urq7u7u6ubm8u7q6ubq5urq5ubm5ubq5ubi4uLi5t7e3uLe3t7i4uLe2tba3tbS0s7SytLGwsbGwv8DAwMC+wMHBwcLCwsHCwsLExMTDxMTDw8LExMPCw8LBwsPBw8LDw8PEw8XEwsLDxMXCwsLBwsLCwsLDw8LBxMPDw8LBwcHAwJw5RJvCv7/Av8DAwMDAvr++v8Ccv76/v769v72/vr6/v7++vsC/v7+/vr6/wL++vr+/vr2+vr2+v8C+vb6nR1pTjry7u728vL29vLy9vL68vb68vL29vLy8vLy9vby8vLy8vby6u7y8u7y8vL27u7u8vbu5u7y9vLy7u7m5ubm4ubm5urq5urm6uri4ubm4uLi4uLe3t7m4uLi5tre2tbe2t7a1tLS0s7Szs7O0srOwsbGwrsC+wcDAvsHAwcLAw8PCwsHDxMTEw8PDxMTEw8LEw8HBwsHCwsPCw8PCw8TFw8PBwcPDw8LCwcLDwsHBwsTDw8PBwsLBwMHBwbs6nLNZwcHAv7/Av7++vr6/o8C6NbG/v7++vr6+v7++wL+/vr+/v7+/v76+vr6/vb6/v76+vb++vr2+vr29lU66pm+9uru9vb69u7u8u7u9vb27ury9vL29vr29vLy8vLy8vLu8u768vLy8vLy8vLy8u7u6ubu7u7u6urq5uLq4u7m5ubm5ubm6uri4uLi5uLe4t7e4tri4t7e3t7a4t7e2tre2trW0tbW1s7Kzs7KzsbCxr67AwMHAv7/Bv8DBv8HBwb+Tf6nCwsTDwsLBwsLCw8HCwcLBwcLCwcLDwsLCw8PDwsPCw8PCwcDBwsLCwsLCw8PCwsHCwcDAwcK1UryKUcLAv7++vb6+vL6+vlaksSKuu2Wfvr7Avr6/vb++v7++vr+/vr6+vr6/v76+v76+vb2/vr2+vb28vYtbuoeGu7u7u727t7e4t7q8vLy9vLy+vb28vr29vru6u7u8u7y7vL28vLy8vLy8vLy7vLu7urm5urm7urm5ubi6ube3uLm5uLi5uLm5uLm4t7i3uLi3t7i4uLa3t7e4t7e3t7a3trW1s7W0tLKzsrKxsbKxsK+uwMDAv8DAwL6/wMDBu6VHFhsPX8HBwsLCwMLDw8PCxMLBwMHCwcHCw8TCw8PDw8LCwsLCwsPCwcLBwcLCw8LBwsPBwcLAwcDBrCNMJF++v77AwL23tL6+ubxih7Inpn1rR7m7ur6nvr6/vr++vr6+vr6+v7+/v7+/vr69vr6+vr29vr29u7yAToFjrry7vbRpVzFNS1phvb29vb28vb29vb68vb67u7u6uru7u7u9vby7u7u8uru7vLq6urq6vLq7u7u4ubq4uLm5t7m5ubq4uLm4uru5uLi2uLi4uLi4t7e3t7e2t7a2tra2tbW1tbS1tbSzs7GxsrOytLGxr8HAwb/AwMDAwcDAwaETPa24gxKqo4a6wsHBw8PEwcLCwb+/wcLCwsTDw8LEw8TCwsLCwcHAwMDAwMDBwsPBwcHCwMHAwMC/wKdVrq1fg7icc4ZlWUa8oERZSG6yJZZLhTu7l1u7PLu9v7++vr+/v72/v7/Av76+v72+vr++vr68vb2+vLy7hRMfp06xkXdrg7EaE0awQbu8u728vLy8vLy8u7y8vLu6uru8vLy8vLy8vLy5uru7vLu7urm6uru6urq6ubq6ubm3uLi6t7e4ubi5uLi4ube4uLi3uLe3t7e2t7e1tbW2tra1tbW1tbW0tLWzs7KxsbKxsLCwsbDAwMHAwL/Av7+/wMC9LIPBv74/PQ0Qb8LAwsPDwcHBwcC/bU6SXmOww8PDw8PDwsHCwcHAwMDAwMPAwcLBwcHAwb/BwL+/wL+gXb+8pTuPKoY3nKcuuVyls0FlqiiZP2yovag9mRq0v76/v77AwL++vsC/vr+9v769vr2/vb6/vr68vL27vIljOi4xt1ZaI5h9NAt2tTesvry9vLy9vL29vLu9vby8uru8vby8u7u9vby7u7m5u7u5u7m5urq5ubq5ubi5uLe5uLm3t7a2t7i4t7i4t7i2t7i4uLe3t7i3tra1trW2t7a1s7S2tbW1tLWzsrS0s7Kysa+wsLCvwcC/wMC/v8DCwcDAwVdiwcDAiQVzijC+wLdlOkqWrINxcCSLLTl0S8LCw8TCwcDBwcHAwMDBwMDBvsDAwcHCwcDAwb/AwL/Apz2vundMk2m/Q5uTFVkyabBgWLAmoGdwo4ykjGcrtr6/v7+/vr++vr6/vr28vL6+vb++vr2+vb2+vLu6ubqBeKlMG3oZOXJASadRnbtpW7u7vLy6vLy8vLu8u7u7urq6ury7vLy9vLy7urq5uri5urm5uLq5ubm5urq5uLi4ubi3t7e3uLa2tri5uLa4uLe3t7i4uLa4tba1tra1tbW0s7O0tbS1tbSzsrO0srGxsa+wr6+ur7+/v8DBwMDBwsHBwcBzQMC/v7lHt7chq7QnU5Z5PUa8tVJFv2Vmvjq6wcPEwsLBwcLCwsDAwL/AwL/AwMHBwMDAwMC/wL+/vrc5Mj4/qLmzvo9GY5xtd0JCb5W9WriyY1d9ub22Lbu/vr+/vr69vb+/vr69u7y/vry+v768vby9vry7urm6enuwsIxuHmy7t7m5try7ubq9uru8u7u8u7y8uru7u7u7uru7vLy7vby7u7u6urq5urm5u7m5urm5urq5ubm5uLi5t7a3tba2t7i3uLi3t7i4uLa2t7i2t7a3tba2tba1tLW0s7O0tLSys7Oys7KxsbCvsrGxr66/v8C/wMDAwcHBwcHBoiK4wcLBwL6+KpiXLLzAv6Yws8GGTsCKaMNUsMHBw8LBwsHBwsLBwMC/wL+/wcDAwMDAwL/BwMC/vr6+t7avvL6+vr2+u7++vr6+u76/vri9vb6/vry9lTW/vr+/vr69vb69vb6+vb29v7+8vr2+vb69vb28u7q6uq6utLW4bxOVurq7uru8u7q7vLq7vLq7urq7u7u7u7u7vLu7u7y8u7u9u7u8u7m5urq6urq5urm5u7m5uri6uri4uLi4ube1t7e3trq5t7e3tri4uLe2t7e2tbW1tba3tbW1tLSzs7OztLSzs7OysrKxsLCvsK+wv7/Av8LCwMHAwcLCwbQar8DCwb/AwEVxeyGzwLy3JqjAnkbAsJTCYZ7Bwr/AwMHBwcG/wMDBv7+/vsDAv8DAwMC/wMDAv7/Avr2+vL6+vb6+vb2/vr2+vr6+v76+vb7AwL27sUlwvr2+vb28u7y7u7y9vby+vb29vL29vLy9u7u7urq7uru4trW4qTg+pbq7vLu7u7u5uru7u7u7uru7u7u8u7q7uru7urq8u7u7u7u8uru4ubq5ubq7ubm5ubq4uLm5ube3uLe2uLi4tra3tre5tra3uLe3ube4t7e2tLS0tLS2tbW1tLS0s7Kys7KysrKysLKysbCwsLCwr8C/wcLEw8DBwMLDwsG0FKLDwMDAwMBnVKkUcrKsaTa9wL2hvr/BwIqEwcC/wMHBwcDAwcHAwb++vr6/wMDAv8DBwMC/v8C/v76+v76+vr2+vr2+vr6+vr++vry8vb69vr2xcVh4ury8vb69vLy8u7y9vb68u7y9vb2+vby8vLy7u7q6u7q8u7m5uXB9RLW7uru6u7u6ubq7vLq7urm6urq9u7y6vLy7urq7u7u7urq6urq6ubm6uru6u7u6urm6urm4uLi3tre4uLi5uLe3tre3tra2t7e1tra1tre2trO1tLS0tbW1s7Kzs7Ozs7KysbGxsbGysbCwsLCvr66/v8DBwMHBwsDCw8LDuxiXwsHBwMDAijG2mDUhHEGqwMHAv76/vr+7ZaHDwcHBwcDAv8DAwMG/vr6/v7/Bv7/Av7+/vr+/wL+/vr6/v76+v7/Avr6+v76+vr28u72+vr68v7y9vry9vb68vL28vLy8vby9vLu8vL29vr27vLu8u7y7u7q5urm3urp6R1O8urq5uby7urm6urq6ubm5ubq6u729u7y8u7y7vLu7urq6urq6u7q6urm5ubq5ubm6ubi5t7e4uLi5uLm3ubi4t7e2tra0tbW1trW2tba2trW0tba1tbW1tbOzsrS0s7OxsbGxsLGwsbGxsLCvr66uwL/Av8DAv8HBwcDBwsIwicPBwcC/v60rnr29trK/vr++vr++v7/Av7yJsr/BwMDAwcHBwL/Avr7AwL6+v76/v7+/wL+/v7/AwL+/v77AwL++v76+vr6+vr29u7y9vb28vb69vb28vby9vby8vby9vLy7u7q8vb28vLy8vb28u7u8u7u6uru8uru7tJWqurq6uri6ubm4uLq6urm5ure5u7q7u7u8vLu7vLu7u7u7uLq5urm5urm5urq5ubm5ubm4uLe4t7e3uLe3uLi4t7i4trW2tra2tre2tbW2trW1trW0tLa0trWzs7SzsrOysLGxsbKxsbGxsLCvrq+vr7/Av8DBwMDAwMLBwcHCP4XBwcHAwL++UWzAwL6/v76/v7++vr++v8DAwb++vsDAv8DBwcDAv7++v7yjv8C/wL/Av7+/v7/Av76+v7+/v72+vr69v7++vr69vL28vby9vr++vb28vLy7vLy9vLu8vLy8ubu7u7y8vLy9vLy8u7u7u7u6u7u8urq6uri6urm6ubq4urq5ubm6urq6urm4u7q6u7y6vLu8vLu6u7q6urq5u7q6u7u7u7y6u7m5ubq5uLi4t7e3uLi4t7e3t7i4uLa1tba3trW2trW1tbW2trSztLW2t7a0tLWzs7KzsrGxsbCysrGxsLCwr7Cvr7DAwcDAwL+/wMHAwcHBwnWqwcHBwMC/wJY5tb6+v8C/wMC/v7++v7+/wMHCv7+/wKpogr/Bv76/wL+2Tr6/v77AwcDAwMC/wMC/vr+/v76+vr7Av8C/v76+vr2+vby8vb6+vby8vby9vL28vr67u729u7m6urq8vry9vby9vLu7vLq7u7y7u7u6u7u5urq5uri4ubm6ubm4ubq5u7m5ubm6u7u7uru7vLy6uru5ubq6uru6uru4ubi6urq4uLq5ubm3t7e4ubi6uLe3uLi5uLe0tbW2tba1t7a3tra1t7i2tLW0trW0tLS0tLSzsbKxsrKxsLGwsbGvr6+vrrCwv8HAwMHAwMHAwMLCwsC/wcDBv8DBwL6+YmzDwsHAwMLBv7++vr6+v7++wr+/wMFZUEFtwcDAv7+9vT+0vb6/wMC/wL++vr+/vr6+v7+/vr++v7++v76+v7+9vb29vb29vr29v769vb28u76OZaG9u7m6u7q6vLy6uru8vb28vLu6vLu8vby9u7u6ubq6urq5ubm5ubu5ubm5urq7ubm5ubm7uru7u7u7urm6ubq6ubq6ubu5ubq5ubi6uLi5uLm4t7e4ubi2tbe2t7e3t7a1tLW0tLO3tra2trW0tba1tLOzs7OztLSzs7SzsbGysLGyr7GysbGvsLCvsLCwr7+/wMHAwcDBwMDAwsLBwMHAw8DBwcDAwbtriMLAv8DAwL+/v7++vr/Bv8HAwL/ARnavOpm/vr+9vr9Fp76+vb7AwL++wL+/v72+vr++vr2/wL7AwL++vr++vb6+vr2+vr6+vr69vb28vLutRqlaurm5uLm6uru8u7abur28u7u6u7y7u7y8u7u8urq6urq7ubq6ubq5ubq6uru7urm5ury4ubq6urq6urq6ubm4urq6ubm4uLm6ubi4uba4ubi3uri4t7i4t7e3t7e3t7e1tbS1tbW1tbW0tLW2tLSztLWzsrWztLO1sbOysrKys7KxsK+vsLCwsbCvr6+urq69vr/BwcDAwMC/wMLBwMHBwcHAv8HAwMPAwKq/wcHAwL/Avr6+v7+/wMHBv7+/wFh4vodnwL++vb2ySJa/wMDAwL/AwL+/v769vr6+vb29vr68vr++vr2/vr+/vr6+vr6+vby9vby9vLy8aX+6SrO0pLq0ioi7raVRKY68un1VnLm7u7u7vLu7uru6u7m6u7q5uru5uLi6urm7u7q6urq7ub26ubu5ubm7uri6urm6urq5urm4uri4uLe3uLi3t7i4t7i4uLa3t7a2tre2tba0trW1tbW1tbS1tbS0tLW0s7O2tLSztLKysbGys7OxsbCwsK+ur6+vr6+urq2tvr/AwcDAwMC/wMLCwcDAwMHAwL+/wMDCwMDBwcDAwL2+vr6/v7/Avr/AwL+/v8B7b723R7tvj7teQi57wL++v7++wcG/v769vr++vr2+vr69vLy+v7++vr6+vr6+vr29vLu8vLy8vby8vEqZuUqpbDmsNlM9pHI1m4R3umVzY3a6u7q6urm6urm6uLq4ubu5urq7uri4uLm4urq6uru6u7q7uru6ubq5urm6ube4ubi5ubm5ubq5ubi4uLe2t7e5uLe4t7i4t7a1tba1t7W2tbW0tbS2tba1tLW1tLS0tLOztLS0sbKysbGysbGysbGxr66vr7Cvr7Cura+trb69vb6/vr6+wL/AwMDBwMDBwMG/wMDAwL/Av8C/v8C/wL+/wL/AwL+/wL/Av76/jVC9vEFofXWBLrVcRbS8vsHAv8C/vr69vr2+vb28vb29vby9vb29vr6+vb69vr29vLq7u7y9uru7vLxYnblTeTpcgRGna4l1ULmZW6FntjFMubq7u7q6ubm5urm4ubi5urq7ubi4ubi5uLq7u7q6u7u6urq6ubm6urq6urq5urq4t7m3uLi5ubi5uLe4t7u4uLi4uLe3t7W2tra1tba2tbS0tbW1trW2tLO0trW0tbS0tLO0tLKysrKytLKwsLCwsK6ur6+vr66vr66uray+vLy/v8DAwMLAwcHAwcDAwcDAv8HBwcHBwMDAwMC/wMG/wcC+v8DAwL/AwL+9vpYUcmpQTndVey1abH6Nu7+/v8DAv769vr6+vr6+vL6+v769vr29vb69vb6+vr6+vr28vLu8u7u8u7u7ZHy6YzUrokQ+uX1teXq6qj9zamVZLoqrurm5ubq5ubm4urm5urm7urm4uLi4uLe6uru6ury7urq6ubq5ubu5urm6urm5t7e2tre3uLi4trm4uLe2tbi2uba2t7a2tbW2t7e2uLW1trW0tbW2tbS1s7S2tLWzs7S0tLO0s7KxsLCwsLCwsbCurq+vrq6urK2urqysvb2+v7/AwMHBwcLAwcHAwcHBwcDBwcDBwL/Bwb+/v8C/vsC/vr/BwMDAwL69vb6wU3JuuKWAvMCmory/vr+/v7+/v8C/v7+/vr68vb2+vr29vr2+vr6/v7++v7++vb+8u7y9u7u9u7q6uo5auW0/OE5lRbmqS0R2urlRNEhxuoiCt7q5urq6ubi6urm5uru6u7u7uLi5ubm5u7q6ubm6u7m6ubm5ubm4ubq6urm5uLi4t7e4uLm4uLe4uLi4t7a3t7a2tre3tra3tra1tra0trW1tLa2tLW1tbO0trW0tbOzs7W0s7KysbKwsbGwr7Cwr6+vrq6vr6+trq6trL+9wMC/v8DBwsLBv8DAwMHAv8DAwMC/wL+/wMG/v76+wL+/wL+/wcDAwL+9vb6/vqe/vr68vr6+vby7vb+/v76+vr++vr6+vr6+vr++vr28vby9v7++vb6+vL6+vby8vLu9vLu7vLq8vLu0O4spa3NhrXi3ubmRpbq6sqG2uru7u7q5ubi4ubi4ubm5urm5uLu6urm5uLm5u7q5urm5urq6urm5ubm5uLu6ubm3uLe3t7i4ubi5ubi3t7e4uLi3t7i2tri3tra3t7a3tba2tbS1tre1trW1tLO0s7Szs7Oys7K0srKysbGxsbKysK+wsLCvsa+vr66vra2ura6/vb6/wMHBwsPBwMDBwL/AwMDAwMDBwMC/wL/AwMHBwMC/wL/AwMDAwMC/v769vr69vL2+vb2+vb69vL2+vb29vr29vr6+vsDAv7+/vr28vb6+vr6+vr2+vr2+vb29vby8vL29u7y5vLu6umg5Tme6urq5uLq6urm7urq6uru7u7q5uLq3ubi5uLm4urq5ubm5ubm4ubm5uLq5ubq4t7m6vLq5ubm5ubq6uru5t7e3t7i4uLm4uLe3uLi2tre2tre2t7a3tra3uLi2tre3tbS1tbW2tLS1tbSzs7KzsrOysbKysrKysbGxsbGxsrGvrq6ur66ur66trayurKysvb++vr+/wMHCv8DAwMHAwMDAwMC/wMDAwL/AwcDAwL+/wMG/v7/AwMC/wMC+vby9vb2+vry9vb69vL29vb29vb6/vb6+vsC/vr2+vb29vL6+vb29vry8vLy9vby8vby7vLy8vLq6uru6uLBApVRuubm5urm6u7u5uru7u7q5uLm4urm6ubm4ubi6uLq7urq6ubm6ubm6ubm6uLi5uLe3t7i5uLm5ubq6urq7t7a2t7i4uLm3t7m3t7e3tbi3uLa2tre3tra2tra2t7W2t7W0tbWztLS1tbW0tLKys7OzsrKysbGysbKxsrKysrGwr6+vrq6vr6+urq+vrKytrb2+v7+/v7/BwcC/v7/AwMC/wL/Av7/AwMC/wcDAwMDAwcDAv8C+wcHBv7++vby9vb2+vr6+vr6+vb29vL2+vr2+vb29v7+/vr++v728vLy8vL29vL28u7y8vby8vL28ury6u7u7u7y8vLpfiLo8jLm6uru5ubq6urq7u7u6u7m5t7i4ubi4urm3uri6urq6ubm5ubi5ubq6ubi3uLe3t7e3t7e4uLm5uri4t7a3tre4ube4urq4ube4t7e4uLm4t7e2tre1trW3trW1tra0tba1tbS0tLO0tLSzs7Gys7OysLGytLKysbCysrGxsbKwr6+vr6+vr66ur66srau9vL+/vr+/wL+/v76+wMC/wMC/vr6/v7+/vr69v7++v7++v7/Av7+/v7+/v769vb29vL6/v76/vr6+vb69vr29vr28vL69vb6/vsC9vLu8vLy9vbu8vL69vLy8vLy8u7u8u72+vL28ubqiNre6K5y7urq6ubm7urq6urq6ubq5t7i4ubm3urm4t7m6u7u7u7q6uru4ubm5uLi4uLi4uLi3t7i3t7a3uLi5t7e3t7i4uLi3uLi3ubm4uLi1uLe3t7i2trW0tLS1tra2tbW1tba1tbS0tLS0tLOztLOysrGys7Ozs7Gxs7Kys7KxsbCwr7CvrbCvr66ur6+urq6tu7y9vr++v765vMC/wL+/v8DBvr2+vb29vr6/vr+/vr7Av7+/v72/v7+/vr69vb2+vb6/vr69vb29vb2+vb69vby8vb28vb6/v76+vLq8u7q6u7u7vLu7vLy8vby7u7u8u7q8vbu8u7y8fVu3pyuyubm5urm5ubm6uLm5ubi5t7i4uLm5ubq5uLi5urq6ubm5urm6ubm6ubm3uLe4t7i4uLe4tra3uLi4uLe3t7m5tre5uLi4uLm5t7a2tri2tba3tra0s7S0tbW2trW3tbW1tbS0s7Szs7SztLOysbKxsLCxsbKysrKzs7OysbGwsK+vr66vrrCvrq6urq+urb29vb2+vr++uru+v7+/v76/v76+vr6+vL6+vb2+v76/vr6/vr2+v76+vr69vb2/v72/v729vb29vby9vLy8vby9vby+vby+vr+/vry6vLq5urq6u7u7u729vry8vLu6u7y7vLu7u7u8vnZQuWlcurm6uru6uru6urm5ubm4ubi4ubi5ubi4ube5urq6u7m4uLm5urm5ube3uLi2t7a3tre3ubi2t7e4t7e4uLa2t7a4uLe4uLe2uLa2tbW0tbS0tbSztLOzsrKztLS0tbS1s7W1tLOzsrO0s7GwsbGxsLCwr6+xsrKysrCwsLCvsLGwsK6ur66trq6uraytrKq9vb29vry9vLy9vr+/v7++vr6+vLy8u7y+vb29vb29vb6+vr69vr++vL2+vL2/vr++vr68vLy+vr29vb68vL27vLu8vr29vby9vLy8u7u7uru7vLq7vLu8vby7u7m6u7u7vLu8vLy7vLyuJlEtqLm4urq6ubq5ubm5ubi4ubi4t7a3uLi6uLm5u7q6urq5ubq6ubm4ubi4uLa3t7i2tri3uLe4uLe3t7e4tre3tre3t7i4uLi2trW1trW2trSztLazsrOytLOztLOztLWzs7Szs7W0s7OztLOzsLKwsLCxsLCxsbGxsbCxsLCvsLCusK+vrq+vr6+ura2trKypvb28vb29vb2+vr6+vr6+vsC+v7+7vLy9vr29vr29vby8vL29vr6+vLu8vb29vr69vb+9vL69vru8vb28vLy8u7y9vL29vLu8vLy9vLy8u7u8uru7vLy7u7u8u7u6vLy7u7u7u7u7u7u6u62Eqru5ubm5u7u6uLm6urq4t7i5uLm4ubm6urm6urq5ubq5ubm5ubm7ubm3uLe2t7a4tre3t7e3tri4uba3t7e1tre3t7i3uLm3t7m2tra2tbW1s7S1tLSzs7Szs7S0sbK0tLO0s7S0tbOys7OysrCwr7Cvr7CwsLCxsbCvsLCvsLGusK+trq6urq6trq2trKyrqb28vb69vb29vr+/v7+/v8C/vr++vby8vr2+vb29vb28vLu9vL28vLy8u7y8vLy8vLy+vby8vLy8vby8vL28vby7vL2+vrq8vLy8vLy8vLu7u7q6u727vLy8vLu7u7u8u7u6u7u6urq6ubm7urq6u7q6uru7urq5uru6ubm6u7m6ubu7u7q6urq6urq6ubu5u7q4urm4uLi3t7e3t7e4tra3tba3uLe3t7a4t7e2t7i4uLe5t7e4trW1t7S1s7S0tLK0srKztLO0s7OxtbO0tLSztbSysrSysbGvsK+wsLCwsLGxsLGwsLCwsLGyrq6ura+ur6+trq6trKuqqqm+vLy+vL68vL2/v7+/wMC/vr+9vL2+vL2+vb29vr29vbu7vLu8vLu8vLy8vLy8vby9vby8vby7vL28vby9vLy7urq6uru6vLy7u7u7u7y8vby7ury8uru8u7y8u7y7u7m6urq6urq7urm5urm5urq6urq5ubq6ubq5ubm4ubq6u7u7u7q6uru8u7u7u7u6ubm5t7m5ube3uLe3t7i3t7i3trW3tra1t7i3uLe3uLe3t7e3trW2trSztLWzs7a0s7KysrK0tLS0tLSztLW1s7SzsrOzsrKzs7KxsLCwr6+vr6+ysa+wr6+vr66ur66urq2vra2trq+urq2rqqmpvr28vb69vr++v7++v8C/v769vLy8u7u8vLy9vb29vb28vLy8vLu6u727vLu7vLy8u7y7vL29vL29vby9vr28u7q7u7u8u7u7urq6vLy7u727u7u7vb28urq8urq7u7m5ubm5ubq4urm4uLm5u7q5uLm5uLi4uLi4ubi5ubm6urq4ubm5urq6vLy6ubq5urm6uri6uLi4t7a6ubW4t7e2trW1tra1t7a2t7i5t7i3t7a1trW1tLOzs7O0sbOysrKysrS0s7KysrSzs7OysrOzsrOzs7S0s7Oxr7CvsK+wr6+wr6+vr66trq+trq6vrq6trq6traytra2qqqqpp769vb69vb69vb69vb6+vb29u7u5ubm6u7y7vLq6u7q6uru6uru6urm7u7u7ury8uru7u7u8uru7uru8vby7vby7u7q7urm6urq6u7u5ubi5uLi4uLm4uLe3uLi3uLi3t7e4uLq4t7i2t7e5t7i4t7i4uLe1trm4uLi3uLe2tra1tbe2tLW1tLS1trS1tba2tba2tra2trS1t7e1trWztLKztLSysrWzsrO0tbS0tbS1s7S0s7KytLKzs7GysrKxsbGxsrKysrCwsLKxsbGwsLGxsbOysK+wsK+wsK6urq+urq6trq6tra2tra+urq+ura6urKytq6urqqmqqKi8vLy8vL29vLu9vL28vLq7vLi4uLi3ubm6uru6uru7uri5urm7ubi5u7u6ubm7u7q5urm5ubm5ubm6urq6uru5uLm5ubm6ube4ubi4t7e3uLe3uLe4t7e3t7e2tre2trW0trW2tbW2tra1tra2tbe2tLa3tbW2t7e2trW1tLa2tbS2tba1tLS0tbSzs7W0tLS2tbW1tbS0tbKysrO1tLS0tLOzsrS0srO0s7KxsbKysrGys7KzsrGxsrKwsbCwsbGxsbGwsLCwsLCxsrKysK+vsK+vr6+srq2sra6ura6srK2tra6trKusrayura6uq62urqurq6usq6mpqamo"), a = new Float32Array(TPL_N);
+    let m = 0;
+    for (let i = 0; i < TPL_N; i++) { a[i] = b.charCodeAt(i); m += a[i]; }
+    m /= TPL_N;
+    for (let i = 0; i < TPL_N; i++) a[i] -= m;
+    return a;
+  })();
+  let TPL_SS = 0; for (let i = 0; i < TPL_N; i++) TPL_SS += TPL_C[i] * TPL_C[i];
+  const SEARCH = 20;                           // how far (in cells) to look for the best line-up
+  const SKIN_CELL = 0.035, TOUCH_MIN = 0.06, TOUCH_ABOVE = 0.045;
+  const ZCELLS = NAMES.map(n => {
+    if (!n.zone) return null;
+    const x = n.zone[0] * TPL.W, y = n.zone[1] * TPL.H, w = n.zone[2] * TPL.W, h = n.zone[3] * TPL.H;
+    return { i0: Math.max(0, Math.floor((x - TPL.x0) / TPL.cell)), i1: Math.min(TPL.nx, Math.ceil((x + w - TPL.x0) / TPL.cell)),
+             j0: Math.max(0, Math.floor((y - TPL.y0) / TPL.cell)), j1: Math.min(TPL.ny, Math.ceil((y + h - TPL.y0) / TPL.cell)) };
+  });
+  const ZIDX = ZCELLS.map((z, i) => z ? i : -1).filter(i => i >= 0);
+  const history = [];
+  let calib = null, tick = 0, camVideo = null, lastSample = 0;
+  const grab = document.createElement("canvas");
+  const gctx = grab.getContext("2d", { willReadFrequently: true });
 
-  let lastBoxes = [];
-  // Test view: a small picture of the camera frame with the spots being measured, to check they sit on the names.
-  const dbg = document.createElement("canvas"), dctx = dbg.getContext("2d");
-  dbg.style.cssText = "display:block;margin-top:6px;width:180px;border-radius:6px;background:#000";
-  function drawDebugFrame(vid) {
-    const W = 180, H = Math.round(W * vid.videoHeight / vid.videoWidth);
-    dbg.width = W * 2; dbg.height = H * 2; dctx.setTransform(2, 0, 0, 2, 0, 0);
-    dctx.drawImage(vid, 0, 0, W, H);
-    const k = W / vid.videoWidth;
-    dctx.strokeStyle = "#ff4d4d"; dctx.lineWidth = 1;
-    lastBoxes.forEach(([x, y, w, h]) => dctx.strokeRect(x * k, y * k, w * k, h * k));
-    dbg.style.height = H + "px";
-  }
   function cameraVideo() {
     if (camVideo && camVideo.isConnected) return camVideo;
     camVideo = [...document.querySelectorAll("video")].find(v => !v.closest("#player")) || null;
     return camVideo;
+  }
+  function median(arr) { const a = Float32Array.from(arr).sort(); return a.length ? a[a.length >> 1] : 0; }
+
+  // 3x3 homography from 4 point pairs
+  function homography(src, dst) {
+    const A = [], b = [];
+    for (let k = 0; k < 4; k++) {
+      const [x, y] = src[k], [u, v] = dst[k];
+      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+    }
+    for (let c = 0; c < 8; c++) {
+      let p = c; for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+      [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
+      if (Math.abs(A[c][c]) < 1e-12) return null;
+      for (let r = 0; r < 8; r++) if (r !== c) {
+        const f = A[r][c] / A[c][c];
+        for (let k = c; k < 8; k++) A[r][k] -= f * A[c][k];
+        b[r] -= f * b[c];
+      }
+    }
+    const h = b.map((v, i) => v / A[i][i]);
+    return [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1];
   }
 
   // poster fraction (u,v) -> screen point, via the tracked pose
@@ -381,131 +395,130 @@
     const r = scene.canvas.getBoundingClientRect();
     return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height };
   }
-
-  function inkLevel(vid, box) {
-    // map screen box -> camera-video pixels
+  // design pixels -> camera-video pixels
+  function posterToVideo(vid) {
+    const THREE = window.AFRAME && AFRAME.THREE, cam = scene && scene.camera;
+    if (!THREE || !cam) return null;
+    anchor.object3D.updateMatrixWorld(true);
     const vr = vid.getBoundingClientRect();
     const sx = vid.videoWidth / vr.width, sy = vid.videoHeight / vr.height;
-    let x = (box.x0 - vr.left) * sx, y = (box.y0 - vr.top) * sy;
-    let w = (box.x1 - box.x0) * sx, h = (box.y1 - box.y0) * sy;
-    lastBoxes.push([x, y, w, h]);
-    if (x < 0 || y < 0 || x + w > vid.videoWidth || y + h > vid.videoHeight || w < 4 || h < 3) return null;
-    const scale = Math.min(1, 160 / w);
-    const cw = Math.max(4, Math.round(w * scale)), ch = Math.max(3, Math.round(h * scale));
-    sampler.width = cw; sampler.height = ch;
-    sctx.drawImage(vid, x, y, w, h, 0, 0, cw, ch);
-    const d = sctx.getImageData(0, 0, cw, ch).data;
-    const g = new Array(cw * ch);
-    for (let i = 0, j = 0; i < d.length; i += 4, j++) g[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-    const sorted = g.slice().sort((a, b) => a - b);
-    const paper = sorted[Math.floor(sorted.length * 0.85)];          // brightness of the paper here
-    const cut = paper - Math.max(45, paper * 0.38);                  // clearly dark = ink; faded grey does not count
-    let ink = 0; for (const v of g) if (v < cut) ink++;
-    return ink / g.length;
+    const uv = [[0, 0], [1, 0], [1, 1], [0, 1]];
+    const dst = uv.map(([u, v]) => { const p = project(u, v, THREE, cam); return [(p.x - vr.left) * sx, (p.y - vr.top) * sy]; });
+    return homography(uv.map(([u, v]) => [u * TPL.W, v * TPL.H]), dst);
   }
 
-  function measure() {
-    const THREE = window.AFRAME && AFRAME.THREE, cam = scene && scene.camera, vid = cameraVideo();
-    if (!THREE || !cam || !vid || !vid.videoWidth) return null;
-    anchor.object3D.updateMatrixWorld(true);
-    lastBoxes = [];
-    return NAMES.map((n) => {
-      if (!n.zone) return null;                  // not on the poster yet
-      const [u, v, w, h] = n.zone;
-      const pts = [project(u, v, THREE, cam), project(u + w, v, THREE, cam),
-                   project(u, v + h, THREE, cam), project(u + w, v + h, THREE, cam)];
-      const box = { x0: Math.min(...pts.map(p => p.x)), x1: Math.max(...pts.map(p => p.x)),
-                    y0: Math.min(...pts.map(p => p.y)), y1: Math.max(...pts.map(p => p.y)) };
-      return { box, ink: inkLevel(vid, box) };
-    });
-  }
-
-  function decide(results) {
-    const idx = results.map((r, i) => r ? i : -1).filter(i => i >= 0);   // names that are on the poster
-    if (idx.some(i => results[i].ink === null)) return { verdict: -1, reason: "Fit the whole poster on screen" };
-    const raw = idx.map(i => results[i].ink);
-    if (raw.slice().sort((a, b) => a - b)[Math.floor(raw.length / 2)] < 0.02) return { verdict: -1, reason: "Move closer or add light" };
-    // Compare each name with how dark it normally is, so small or thin handwriting doesn't look "gone".
-    const levels = idx.map(i => results[i].ink / (NAMES[i].ink || 0.15));
-    const sorted = levels.slice().sort((a, b) => a - b);
-    const typical = sorted[Math.floor(sorted.length / 2)];            // median: most names are present
-    let lo = 0; levels.forEach((l, k) => { if (l < levels[lo]) lo = k; });
-    const gone = levels[lo] < typical * GONE_RATIO;
-    const lowest = idx[lo];
-    // -2 = every name is there (plays the ALL_PRESENT video after a steady read)
-    if (gone) return { verdict: lowest, reason: "Hold steady…", typical };
-    // Only call it "all present" when every name clearly reads as normal; otherwise keep looking.
-    if (levels[lo] >= typical * ALL_PRESENT_MIN) return { verdict: -2, reason: "Hold steady…", typical };
-    return { verdict: -1, reason: "Hold steady…", typical };
-  }
-
-  function drawTest(results, verdict) {
-    overlay.width = innerWidth * devicePixelRatio; overlay.height = innerHeight * devicePixelRatio;
-    overlay.style.width = innerWidth + "px"; overlay.style.height = innerHeight + "px";
-    octx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
-    octx.clearRect(0, 0, innerWidth, innerHeight);
-    if (!results) {
-      // Not locked on: still show the camera picture, so we can see what it's getting.
-      lastBoxes = [];
-      const vid = cameraVideo();
-      $("meters").textContent = "";
-      const d0 = document.createElement("div");
-      d0.textContent = current !== -1 ? "video playing" : "poster NOT recognized yet";
-      $("meters").appendChild(d0);
-      if (vid && vid.videoWidth) {
-        const d1 = document.createElement("div");
-        d1.textContent = "camera " + vid.videoWidth + "x" + vid.videoHeight;
-        $("meters").appendChild(d1);
-        drawDebugFrame(vid); $("meters").appendChild(dbg);
-      }
-      return;
+  // Sample the strip (with a margin for lining up) from the camera frame: RGB per cell.
+  function sampleStrip(vid, Hm) {
+    const R = SEARCH, gw = TPL.nx + 2 * R, gh = TPL.ny + 2 * R, n = gw * gh;
+    const px = new Float32Array(n), py = new Float32Array(n);
+    let minx = 1e9, miny = 1e9, maxx = -1e9, maxy = -1e9;
+    for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
+      const X = TPL.x0 + (i - R) * TPL.cell + TPL.cell / 2, Y = TPL.y0 + (j - R) * TPL.cell + TPL.cell / 2;
+      const w = Hm[6] * X + Hm[7] * Y + Hm[8];
+      const x = (Hm[0] * X + Hm[1] * Y + Hm[2]) / w, y = (Hm[3] * X + Hm[4] * Y + Hm[5]) / w;
+      const k = j * gw + i; px[k] = x; py[k] = y;
+      if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
     }
-    octx.lineWidth = 2; octx.font = "12px system-ui";
-    const lines = ["poster recognized ✓"];
-    results.forEach((r, i) => {
-      if (!r) return;
-      const b = r.box;
-      octx.strokeStyle = i === verdict ? "#ff4d4d" : "#4dff88";
-      octx.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
-      lines.push(NAMES[i].name.padEnd(11) + (r.ink === null ? "  off-screen" : (r.ink * 100).toFixed(1).padStart(6) + "% ink" +
-        (NAMES[i].ink ? "  (" + Math.round(r.ink / NAMES[i].ink * 100) + "% of normal)" : "")));
-    });
-    const vid = cameraVideo();
-    if (vid && vid.videoWidth) {
-      const vr = vid.getBoundingClientRect(), cr = scene.canvas.getBoundingClientRect();
-      lines.push("camera " + vid.videoWidth + "x" + vid.videoHeight +
-        " | shown " + Math.round(vr.width) + "x" + Math.round(vr.height) + " @" + Math.round(vr.left) + "," + Math.round(vr.top) +
-        " | canvas " + Math.round(cr.width) + "x" + Math.round(cr.height));
+    const x0 = Math.max(0, Math.floor(minx) - 1), y0 = Math.max(0, Math.floor(miny) - 1);
+    const x1 = Math.min(vid.videoWidth, Math.ceil(maxx) + 2), y1 = Math.min(vid.videoHeight, Math.ceil(maxy) + 2);
+    const w = x1 - x0, h = y1 - y0;
+    if (w < 16 || h < 8) return null;
+    grab.width = w; grab.height = h;
+    gctx.drawImage(vid, x0, y0, w, h, 0, 0, w, h);
+    const d = gctx.getImageData(0, 0, w, h).data;
+    const Rr = new Float32Array(n), G = new Float32Array(n), B = new Float32Array(n);
+    for (let k = 0; k < n; k++) {
+      const fx = px[k] - x0, fy = py[k] - y0;
+      if (!(fx >= 0 && fy >= 0 && fx <= w - 1.001 && fy <= h - 1.001)) continue;   // outside: stays 0
+      const ix = fx | 0, iy = fy | 0, ax = fx - ix, ay = fy - iy;
+      const o00 = (iy * w + ix) * 4, o10 = o00 + 4, o01 = o00 + w * 4, o11 = o01 + 4;
+      const w00 = (1 - ax) * (1 - ay), w10 = ax * (1 - ay), w01 = (1 - ax) * ay, w11 = ax * ay;
+      Rr[k] = d[o00] * w00 + d[o10] * w10 + d[o01] * w01 + d[o11] * w11;
+      G[k] = d[o00 + 1] * w00 + d[o10 + 1] * w10 + d[o01 + 1] * w01 + d[o11 + 1] * w11;
+      B[k] = d[o00 + 2] * w00 + d[o10 + 2] * w10 + d[o01 + 2] * w01 + d[o11 + 2] * w11;
     }
-    $("meters").textContent = "";
-    lines.forEach(l => { const d = document.createElement("div"); d.textContent = l; $("meters").appendChild(d); });
-    if (vid && vid.videoWidth) { drawDebugFrame(vid); $("meters").appendChild(dbg); }
+    return { R: Rr, G, B, gw, gh };
+  }
+
+  // How well the camera strip, shifted by (dx,dy) cells, matches the reference strip (-1..1).
+  function nccAt(Y, gw, dx, dy) {
+    const R = SEARCH; let sy = 0, syy = 0, sty = 0, t = 0;
+    for (let j = 0; j < TPL.ny; j++) {
+      let k = (j + R + dy) * gw + R + dx;
+      for (let i = 0; i < TPL.nx; i++, k++, t++) { const y = Y[k]; sy += y; syy += y * y; sty += TPL_C[t] * y; }
+    }
+    const v = syy - sy * sy / TPL_N;
+    return v > 1e-6 ? sty / Math.sqrt(TPL_SS * v) : -1;
+  }
+  function lineUp(Y, gw, full) {
+    const R = SEARCH; let best = { c: -2, dx: 0, dy: 0 };
+    const tryAt = (dx, dy) => {
+      if (Math.abs(dx) > R || Math.abs(dy) > R) return;
+      const c = nccAt(Y, gw, dx, dy); if (c > best.c) best = { c, dx, dy };
+    };
+    if (full || !calib) { for (let dy = -R; dy <= R; dy += 2) for (let dx = -R; dx <= R; dx += 2) tryAt(dx, dy); }
+    else { for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) tryAt(calib.dx + dx, calib.dy + dy); }
+    const c0 = best; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) tryAt(c0.dx + dx, c0.dy + dy);
+    return best;
+  }
+
+  // Given the sampled strip: which name (index into NAMES) is being touched, or -1.
+  function touchedName(S, full) {
+    const { R: Rr, G, B, gw } = S, R = SEARCH, n = S.gw * S.gh;
+    const Y = new Float32Array(n);
+    for (let k = 0; k < n; k++) Y[k] = 0.299 * Rr[k] + 0.587 * G[k] + 0.114 * B[k];
+    const best = lineUp(Y, gw, full);
+    if (best.c < 0.3) return { ok: false };                     // strip not lined up well enough to trust
+    calib = best;
+    const skin = new Float32Array(TPL_N);
+    for (let j = 0, t = 0; j < TPL.ny; j++) {
+      let k = (j + R + best.dy) * gw + R + best.dx;
+      for (let i = 0; i < TPL.nx; i++, k++, t++) skin[t] = (Rr[k] - B[k]) / (Rr[k] + G[k] + B[k] + 1);
+    }
+    const paper = median(skin);
+    const isSkin = (i, j) => skin[j * TPL.nx + i] - paper > SKIN_CELL;
+    const frac = NAMES.map((_, q) => {
+      const z = ZCELLS[q]; if (!z) return 0;
+      let c = 0, tot = 0;
+      for (let j = z.j0; j < z.j1; j++) for (let i = z.i0; i < z.i1; i++) { tot++; if (isSkin(i, j)) c++; }
+      return tot ? c / tot : 0;
+    });
+    const cands = ZIDX.filter(q => {
+      const others = ZIDX.filter(o => o !== q).map(o => frac[o]);
+      return frac[q] >= TOUCH_MIN && frac[q] - median(others) >= TOUCH_ABOVE;
+    });
+    if (cands.length === 0) return { ok: true, pick: -1, frac };
+    if (cands.length === 1) return { ok: true, pick: cands[0], frac };
+    // Several: the fingertip is the highest skin inside them; pick the name nearest to it.
+    let top = 1e9; const cells = [];
+    cands.forEach(q => { const z = ZCELLS[q];
+      for (let j = z.j0; j < z.j1; j++) for (let i = z.i0; i < z.i1; i++) if (isSkin(i, j)) { cells.push([i, j]); if (j < top) top = j; } });
+    const tipCells = cells.filter(([, j]) => j <= top + 2);
+    const tx = tipCells.reduce((a, c) => a + c[0], 0) / tipCells.length, ty = tipCells.reduce((a, c) => a + c[1], 0) / tipCells.length;
+    const dist = q => { const z = ZCELLS[q]; const cx = (z.i0 + z.i1) / 2, cy = (z.j0 + z.j1) / 2;
+      return ((tx - cx) / (z.i1 - z.i0)) ** 2 + ((ty - cy) / (z.j1 - z.j0)) ** 2; };
+    return { ok: true, pick: cands.reduce((a, q) => dist(q) < dist(a) ? q : a), frac };
   }
 
   function loop(t) {
     requestAnimationFrame(loop);
-    if (!tracking || current !== -1) {
-      if (TEST && t - lastSample > 250) { lastSample = t; drawTest(null); }
-      return;
-    }
-    if (t - lastSample < 120) return;              // about 8 checks per second
+    if (!tracking || current !== -1) return;
+    if (t - lastSample < 140) return;              // about 7 checks per second
     lastSample = t;
-    const results = measure();
-    if (!results) return;
-    const { verdict, reason } = decide(results);
-    if (TEST) drawTest(results, verdict);
-    setHint(reason);
-
-    history.push(verdict);
-    if (history.length > 16) history.shift();
-    if (TEST) return;
-    const recent = history.slice(-6);
-    let pick = -1;
-    // A faded name: the same name read as gone in 4 of the last 6 checks (under a second).
-    if (verdict >= 0 && recent.filter(v => v === verdict).length >= 4) pick = verdict;
-    // All names present: 16 steady checks in a row (about 2 seconds), so a rubbed name always gets its chance first.
-    else if (verdict === -2 && history.length === 16 && history.every(v => v === -2)) pick = defaultIndex;
-    if (pick !== -1) {
+    const vid = cameraVideo();
+    if (!vid || !vid.videoWidth) return;
+    let res = { ok: false };
+    try {
+      const Hm = posterToVideo(vid);
+      const S = Hm && sampleStrip(vid, Hm);
+      if (S) res = touchedName(S, (tick++ % 6) === 0);
+    } catch (e) { console.error(e); }
+    if (!res.ok) { history.push(-1); setHint("Hold the whole poster in view"); }
+    else { history.push(res.pick); setHint("Touch a name"); }
+    if (history.length > 6) history.shift();
+    // The same name in 4 of the last 6 checks (under a second) plays that person's video.
+    const pick = res.ok ? res.pick : -1;
+    if (pick >= 0 && history.filter(v => v === pick).length >= 4) {
       if (pick === cooldownName && performance.now() < cooldownUntil) return;
       openVideo(pick);
     }
@@ -527,11 +540,10 @@
 
     anchor = document.createElement("a-entity");
     anchor.setAttribute("mindar-image-target", "targetIndex: 0");
-    anchor.addEventListener("targetFound", () => { tracking = true; history.length = 0; showPicker(); });
+    anchor.addEventListener("targetFound", () => { tracking = true; history.length = 0; calib = null; showPicker(); setHint("Touch a name"); });
     anchor.addEventListener("targetLost", () => {
       tracking = false; history.length = 0;
       if (current === -1) setHint(SUBTITLE);
-      if (TEST) drawTest(null);
     });
     scene.appendChild(anchor);
 
@@ -540,7 +552,6 @@
       $("starting").classList.add("hide");
       setHint(SUBTITLE);
       $("hint").classList.add("on");
-      if (TEST) $("meters").classList.add("on");
       requestAnimationFrame(loop);
     });
     scene.addEventListener("arError", () =>
