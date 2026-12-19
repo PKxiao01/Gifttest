@@ -19,9 +19,9 @@
   const POSTER = "poster.jpg";
   const NAMES = [
     { name: "Dad",      zone: [0.0706, 0.9090, 0.0731, 0.0430], video: "dad.mov" },
-    { name: "Mom",      zone: [0.1856, 0.9090, 0.0800, 0.0410], video: "mom.mov" },
+    { name: "Mom",      zone: [0.1856, 0.9090, 0.0800, 0.0410], video: "mom.MOV" },
     { name: "Nanna",    zone: [0.3069, 0.9095, 0.0969, 0.0410], video: "nanna.mov" },
-    { name: "Pa",       zone: [0.4450, 0.9085, 0.0563, 0.0420], video: "pa.mov" },
+    { name: "Pa",       zone: [0.4450, 0.9085, 0.0563, 0.0420], video: "pa.MOV" },
     { name: "Bradley",  zone: [0.5431, 0.9070, 0.1125, 0.0465], video: "bradley.mov" },
     { name: "Jenna",    zone: [0.6969, 0.9095, 0.0900, 0.0410], video: "jenna.mov" },
     { name: "Ryan",     zone: [0.8281, 0.9080, 0.0813, 0.0455], video: "ryan.mov" },
@@ -86,10 +86,11 @@
   a-scene, .a-canvas { pointer-events:none !important; }
 
   /* Manual fallback: swipe to a name, then press play. */
-  #picker { position:fixed; top:0; left:0; right:0; z-index:1000001; display:none;
+  #picker { position:fixed; top:0; left:0; right:0; z-index:1000001;
+    opacity:0; visibility:hidden; pointer-events:none; transition:opacity .7s ease, visibility 0s linear .7s;
     padding:calc(12px + env(safe-area-inset-top)) 0 26px;
     background:linear-gradient(rgba(18,12,10,.78), rgba(18,12,10,.45) 60%, rgba(18,12,10,0)); }
-  #picker.on { display:block; }
+  #picker.on { opacity:1; visibility:visible; pointer-events:auto; transition:opacity .7s ease, visibility 0s; }
   #names { display:flex; overflow-x:auto; overscroll-behavior-x:contain; scroll-snap-type:x mandatory;
     -webkit-overflow-scrolling:touch; scrollbar-width:none; padding:0 calc(50% - 50px); }
   #names::-webkit-scrollbar { display:none; }
@@ -101,11 +102,21 @@
     transform:translateX(-50%); transition:width .25s ease; }
   .nm.sel::after { width:20px; }
   #playSel { position:fixed; left:50%; bottom:calc(26px + env(safe-area-inset-bottom)); transform:translateX(-50%);
-    z-index:1000001; display:none; align-items:center; justify-content:center; width:58px; height:58px; padding:0;
+    z-index:1000001; display:flex; align-items:center; justify-content:center; width:58px; height:58px; padding:0;
+    opacity:0; visibility:hidden; pointer-events:none;
     border-radius:50%; border:1px solid var(--gold); background:rgba(20,12,14,.55); color:var(--ink);
     -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); -webkit-tap-highlight-color:transparent;
-    transition:transform .15s ease, background .15s ease; }
-  #playSel.on { display:flex; }
+    transition:opacity .7s ease, visibility 0s linear .7s, transform .15s ease, background .15s ease; }
+  #playSel.on { opacity:1; visibility:visible; pointer-events:auto;
+    transition:opacity .7s ease, visibility 0s, transform .15s ease, background .15s ease; }
+  /* Small, quiet backup button: reveals the names without the poster. */
+  #reveal { position:fixed; top:calc(14px + env(safe-area-inset-top)); right:14px; z-index:1000001;
+    width:34px; height:34px; padding:0; border-radius:50%; border:1px solid rgba(246,239,228,.28);
+    background:rgba(20,12,14,.35); color:rgba(246,239,228,.7); display:flex; align-items:center; justify-content:center;
+    -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); -webkit-tap-highlight-color:transparent;
+    opacity:0; visibility:hidden; pointer-events:none; transition:opacity .6s ease, visibility 0s linear .6s; }
+  #reveal.on { opacity:.75; visibility:visible; pointer-events:auto; transition:opacity .6s ease, visibility 0s; }
+  #reveal svg { width:14px; height:14px; }
   #playSel:active { transform:translateX(-50%) scale(.92); background:rgba(216,180,106,.22); }
   #playSel svg { width:20px; height:20px; margin-left:3px; }
 
@@ -124,7 +135,7 @@
   <p id="subtitle"></p>
   <button id="start" class="main" disabled>Loading…</button>
   <div id="status"></div>
-  <div id="build">version: carousel 2</div>
+  <div id="build">version: carousel 3</div>
 </div>
 
 <div id="starting" class="screen hide">
@@ -134,6 +145,7 @@
 <canvas id="overlay"></canvas>
 <div id="meters"></div>
 <div id="hint"></div>
+<button id="reveal" aria-label="Choose a name"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="2" cy="7" r="1.4" fill="currentColor"/><circle cx="7" cy="7" r="1.4" fill="currentColor"/><circle cx="12" cy="7" r="1.4" fill="currentColor"/></svg></button>
 <div id="picker"><div id="names" role="listbox" aria-label="Choose a name"></div></div>
 <button id="playSel" aria-label="Play"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3.2v13.6c0 .6.7 1 1.2.6l10.4-6.8c.5-.3.5-1 0-1.3L6.2 2.6C5.7 2.3 5 2.6 5 3.2z" fill="currentColor"/></svg></button>
 <div id="player">
@@ -252,12 +264,17 @@
     pauseScanning();
     tracking = false;
     $("who").textContent = NAMES[i].name;
-    // Videos are .mov (iPhone). If one isn't found, try the same name as .mp4.
-    const src = NAMES[i].video;
+    // Try the listed file first, then the same name with other extensions (.mov / .MOV / .mp4 / .MP4).
+    const base = NAMES[i].video.replace(/\.[^.\/]+$/, "");
+    const tries = [NAMES[i].video, ...[".mov", ".MOV", ".mp4", ".MP4"].map(x => base + x)]
+      .filter((v, k, a) => a.indexOf(v) === k);
+    let t = 0;
     player.onerror = () => {
-      if (player.src.endsWith(".mov")) { player.src = src.replace(/\.mov$/i, ".mp4"); player.play().catch(() => {}); }
+      t++;
+      if (t < tries.length) { player.src = tries[t]; player.play().catch(() => {}); }
       else player.onerror = null;
     };
+    const src = tries[0];
     player.src = src;
     player.controls = true;
     $("after").classList.remove("on");
@@ -302,11 +319,16 @@
     if (i !== sel) setSel(i);
   }, { passive: true });
   $("playSel").addEventListener("click", () => openVideo(sel));
+  let pickerShown = false;
   function showPicker() {
+    if (pickerShown) return;
+    pickerShown = true;
+    scrollToName(sel, false);
+    $("reveal").classList.remove("on");
     $("picker").classList.add("on");
     $("playSel").classList.add("on");
-    requestAnimationFrame(() => scrollToName(sel, false));
   }
+  $("reveal").addEventListener("click", showPicker);
   setSel(sel);
 
   $("close").addEventListener("click", closeVideo);
@@ -447,7 +469,7 @@
 
     anchor = document.createElement("a-entity");
     anchor.setAttribute("mindar-image-target", "targetIndex: 0");
-    anchor.addEventListener("targetFound", () => { tracking = true; history.length = 0; });
+    anchor.addEventListener("targetFound", () => { tracking = true; history.length = 0; showPicker(); });
     anchor.addEventListener("targetLost", () => {
       tracking = false; history.length = 0;
       if (current === -1) setHint(SUBTITLE);
@@ -493,7 +515,8 @@
       $("starting").classList.remove("hide");
       buildScene();
     }
-    showPicker();
+    if (manualOnly) showPicker();
+    else $("reveal").classList.add("on");
   });
 
   Promise.all([prepare(), scriptsLoaded()]).then(() => {
