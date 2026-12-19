@@ -18,20 +18,20 @@
   const SUBTITLE = "Rub a name, then point your camera at the poster";
   const POSTER = "poster.jpg";
   const NAMES = [
-    { name: "Dad",        zone: [0.1906, 0.7782, 0.0878, 0.0527], video: "video-dad.mp4" },
-    { name: "Mom",        zone: [0.3349, 0.7782, 0.0980, 0.0527], video: "video-mom.mp4" },
-    { name: "Bradley",    zone: [0.4525, 0.7782, 0.1404, 0.0527], video: "video-bradley.mp4" },
-    { name: "Jenna",      zone: [0.6298, 0.7782, 0.1114, 0.0527], video: "video-jenna.mp4" },
-    { name: "Nanna & Pa", zone: [0.2180, 0.8455, 0.1765, 0.0521], video: "video-nanna-pa.mp4" },
-    { name: "KJ",         zone: [0.4478, 0.8455, 0.0722, 0.0521], video: "video-kj.mp4" },
-    { name: "Ryan",       zone: [0.5749, 0.8455, 0.0988, 0.0521], video: "video-ryan.mp4" },
+    { name: "Dad",      zone: [0.0706, 0.9090, 0.0731, 0.0430], video: "dad.mov" },
+    { name: "Mom",      zone: [0.1856, 0.9090, 0.0800, 0.0410], video: "mom.mov" },
+    { name: "Nanna",    zone: [0.3069, 0.9095, 0.0969, 0.0410], video: "nanna.mov" },
+    { name: "Pa",       zone: [0.4450, 0.9085, 0.0563, 0.0420], video: "pa.mov" },
+    { name: "Bradley",  zone: [0.5431, 0.9070, 0.1125, 0.0465], video: "bradley.mov" },
+    { name: "Jenna",    zone: [0.6969, 0.9095, 0.0900, 0.0410], video: "jenna.mov" },
+    { name: "Ryan",     zone: [0.8281, 0.9080, 0.0813, 0.0455], video: "ryan.mov" },
   ];
   // How much lighter a name must be than the others to count as "gone" (0.35 = under 35% of their ink).
   const GONE_RATIO = 0.35;
   // Whose video plays when every name is still there.
   const ALL_PRESENT = "Ryan";
   // Change this whenever you change the poster image, so phones re-learn it.
-  const TARGETS_VERSION = "loved-v1";
+  const TARGETS_VERSION = "loved-v2";
 </script>
 
 <!-- Loaded in the background so the page shows instantly. -->
@@ -60,7 +60,7 @@
   button.main:disabled { opacity:.45; }
   #status { font:13px/1.4 system-ui, sans-serif; color:var(--muted); min-height:1.4em; }
 
-  #hint { position:fixed; left:50%; bottom:calc(28px + env(safe-area-inset-bottom)); transform:translateX(-50%); z-index:10;
+  #hint { position:fixed; left:50%; bottom:calc(98px + env(safe-area-inset-bottom)); transform:translateX(-50%); z-index:10;
     padding:10px 18px; border-radius:999px; background:rgba(20,12,14,.62); font:14px system-ui, sans-serif;
     max-width:calc(100% - 32px); text-align:center; display:none; }
   #hint.on { display:block; }
@@ -79,9 +79,34 @@
   #after button { appearance:none; border:1px solid var(--gold); background:rgba(0,0,0,.55); color:var(--ink);
     font:500 14px system-ui; padding:12px 20px; border-radius:999px; }
 
+
+  /* Manual fallback: swipe to a name, then press play. */
+  #picker { position:fixed; top:0; left:0; right:0; z-index:30; display:none;
+    padding:calc(12px + env(safe-area-inset-top)) 0 26px;
+    background:linear-gradient(rgba(18,12,10,.78), rgba(18,12,10,.45) 60%, rgba(18,12,10,0)); }
+  #picker.on { display:block; }
+  #names { display:flex; overflow-x:auto; overscroll-behavior-x:contain; scroll-snap-type:x mandatory;
+    -webkit-overflow-scrolling:touch; scrollbar-width:none; padding:0 calc(50% - 50px); }
+  #names::-webkit-scrollbar { display:none; }
+  .nm { flex:0 0 100px; scroll-snap-align:center; appearance:none; border:0; background:none; padding:10px 0 14px;
+    font:italic 21px/1.2 Georgia, "Times New Roman", serif; color:var(--ink); white-space:nowrap; position:relative;
+    opacity:.38; transform:scale(.8); transition:opacity .25s ease, transform .25s ease; -webkit-tap-highlight-color:transparent; }
+  .nm.sel { opacity:1; transform:scale(1); }
+  .nm::after { content:""; position:absolute; left:50%; bottom:4px; width:0; height:1px; background:var(--gold);
+    transform:translateX(-50%); transition:width .25s ease; }
+  .nm.sel::after { width:20px; }
+  #playSel { position:fixed; left:50%; bottom:calc(26px + env(safe-area-inset-bottom)); transform:translateX(-50%);
+    z-index:30; display:none; align-items:center; justify-content:center; width:58px; height:58px; padding:0;
+    border-radius:50%; border:1px solid var(--gold); background:rgba(20,12,14,.55); color:var(--ink);
+    -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); -webkit-tap-highlight-color:transparent;
+    transition:transform .15s ease, background .15s ease; }
+  #playSel.on { display:flex; }
+  #playSel:active { transform:translateX(-50%) scale(.92); background:rgba(216,180,106,.22); }
+  #playSel svg { width:20px; height:20px; margin-left:3px; }
+
   /* Test mode (add ?test to the link): zone boxes and live ink levels. */
   #overlay { position:fixed; inset:0; z-index:15; pointer-events:none; }
-  #meters { position:fixed; top:calc(10px + env(safe-area-inset-top)); left:10px; z-index:16; display:none;
+  #meters { position:fixed; top:calc(92px + env(safe-area-inset-top)); left:10px; z-index:16; display:none;
     background:rgba(0,0,0,.65); padding:8px 10px; border-radius:10px; font:12px/1.5 ui-monospace, Menlo, monospace; color:#fff; }
   #meters.on { display:block; }
 </style>
@@ -103,6 +128,8 @@
 <canvas id="overlay"></canvas>
 <div id="meters"></div>
 <div id="hint"></div>
+<div id="picker"><div id="names" role="listbox" aria-label="Choose a name"></div></div>
+<button id="playSel" aria-label="Play"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3.2v13.6c0 .6.7 1 1.2.6l10.4-6.8c.5-.3.5-1 0-1.3L6.2 2.6C5.7 2.3 5 2.6 5 3.2z" fill="currentColor"/></svg></button>
 <div id="player">
   <div id="who"></div>
   <button id="close" aria-label="Close">✕</button>
@@ -127,7 +154,7 @@
     $("starting").classList.remove("hide");
     $("startingText").textContent = msg;
   }
-  window.addEventListener("error", (e) => { if (!ready) showError("Error: " + (e.message || "unknown") + ". Please reload."); });
+  window.addEventListener("error", (e) => { if (!ready && !manualOnly) showError("Error: " + (e.message || "unknown") + ". Please reload."); });
   function setHint(text) { $("hint").textContent = text; }
 
   function loadImage(src) {
@@ -211,7 +238,13 @@
     pauseScanning();
     tracking = false;
     $("who").textContent = NAMES[i].name;
-    player.src = NAMES[i].video;
+    // Videos are .mov (iPhone). If one isn't found, try the same name as .mp4.
+    const src = NAMES[i].video;
+    player.onerror = () => {
+      if (player.src.endsWith(".mov")) { player.src = src.replace(/\.mov$/i, ".mp4"); player.play().catch(() => {}); }
+      else player.onerror = null;
+    };
+    player.src = src;
     player.controls = true;
     $("after").classList.remove("on");
     $("player").classList.add("on");
@@ -229,6 +262,39 @@
     history.length = 0;
     setTimeout(resumeScanning, 600);
   }
+  // ---------------- manual fallback: name carousel + play ----------------
+  let manualOnly = false;
+  const namesEl = $("names");
+  let sel = Math.max(0, NAMES.findIndex(n => n.name === ALL_PRESENT));
+  NAMES.forEach((n, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "nm"; b.setAttribute("role", "option");
+    b.textContent = n.name;
+    b.addEventListener("click", () => scrollToName(i, true));
+    namesEl.appendChild(b);
+  });
+  function itemW() { return namesEl.children[0].offsetWidth || 100; }
+  function setSel(i) {
+    sel = i;
+    [...namesEl.children].forEach((c, j) => { c.classList.toggle("sel", j === i); c.setAttribute("aria-selected", j === i ? "true" : "false"); });
+    $("playSel").setAttribute("aria-label", "Play " + NAMES[i].name + "'s video");
+  }
+  function scrollToName(i, smooth) {
+    setSel(i);
+    namesEl.scrollTo({ left: i * itemW(), behavior: smooth ? "smooth" : "auto" });
+  }
+  namesEl.addEventListener("scroll", () => {
+    const i = Math.max(0, Math.min(NAMES.length - 1, Math.round(namesEl.scrollLeft / itemW())));
+    if (i !== sel) setSel(i);
+  }, { passive: true });
+  $("playSel").addEventListener("click", () => openVideo(sel));
+  function showPicker() {
+    $("picker").classList.add("on");
+    $("playSel").classList.add("on");
+    requestAnimationFrame(() => scrollToName(sel, false));
+  }
+  setSel(sel);
+
   $("close").addEventListener("click", closeVideo);
   $("scan").addEventListener("click", closeVideo);
   $("again").addEventListener("click", () => {
@@ -406,17 +472,31 @@
     const p = player.play();
     if (p) p.catch(() => {});
     $("intro").classList.add("hide");
-    $("starting").classList.remove("hide");
-    buildScene();
+    if (manualOnly) {
+      // Camera recognition couldn't load: go straight to choosing a name.
+      $("starting").classList.add("hide");
+    } else {
+      $("starting").classList.remove("hide");
+      buildScene();
+    }
+    showPicker();
   });
 
   Promise.all([prepare(), scriptsLoaded()]).then(() => {
     status.textContent = "";
+    if (!window.AFRAME || !window.MINDAR) {
+      manualOnly = true;
+      status.textContent = "Camera recognition isn't available right now. You can still choose a name.";
+    }
     startBtn.disabled = false;
     startBtn.textContent = "Begin";
   }).catch((e) => {
+    // Recognition couldn't load (e.g. no connection to the AR library). The videos can still be chosen by hand.
     console.error(e);
-    showError("Couldn't get ready (" + e.message + "). Please reload.");
+    manualOnly = true;
+    status.textContent = "Camera recognition isn't available right now. You can still choose a name.";
+    startBtn.disabled = false;
+    startBtn.textContent = "Begin";
   });
 })();
 </script>
