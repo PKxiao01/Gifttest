@@ -130,7 +130,7 @@
   /* Test mode (add ?test to the link): zone boxes and live ink levels. */
   #overlay { position:fixed; inset:0; z-index:1000000; pointer-events:none; }
   #meters { position:fixed; top:calc(92px + env(safe-area-inset-top)); left:10px; z-index:1000001; display:none;
-    background:rgba(0,0,0,.65); padding:8px 10px; border-radius:10px; font:12px/1.5 ui-monospace, Menlo, monospace; color:#fff; }
+    background:rgba(0,0,0,.65); padding:8px 10px; border-radius:10px; font:11px/1.45 ui-monospace, Menlo, monospace; color:#fff; max-width:calc(100% - 20px); }
   #meters.on { display:block; }
 </style>
 </head>
@@ -142,7 +142,7 @@
   <p id="subtitle"></p>
   <button id="start" class="main" disabled>Loading…</button>
   <div id="status"></div>
-  <div id="build">version: real poster 3</div>
+  <div id="build">version: real poster 4</div>
 </div>
 
 <div id="starting" class="screen hide">
@@ -355,6 +355,19 @@
   const history = [];          // recent verdicts, to make sure a "gone" reading is steady
   let camVideo = null, lastSample = 0;
 
+  let lastBoxes = [];
+  // Test view: a small picture of the camera frame with the spots being measured, to check they sit on the names.
+  const dbg = document.createElement("canvas"), dctx = dbg.getContext("2d");
+  dbg.style.cssText = "display:block;margin-top:6px;width:180px;border-radius:6px;background:#000";
+  function drawDebugFrame(vid) {
+    const W = 180, H = Math.round(W * vid.videoHeight / vid.videoWidth);
+    dbg.width = W * 2; dbg.height = H * 2; dctx.setTransform(2, 0, 0, 2, 0, 0);
+    dctx.drawImage(vid, 0, 0, W, H);
+    const k = W / vid.videoWidth;
+    dctx.strokeStyle = "#ff4d4d"; dctx.lineWidth = 1;
+    lastBoxes.forEach(([x, y, w, h]) => dctx.strokeRect(x * k, y * k, w * k, h * k));
+    dbg.style.height = H + "px";
+  }
   function cameraVideo() {
     if (camVideo && camVideo.isConnected) return camVideo;
     camVideo = [...document.querySelectorAll("video")].find(v => !v.closest("#player")) || null;
@@ -375,6 +388,7 @@
     const sx = vid.videoWidth / vr.width, sy = vid.videoHeight / vr.height;
     let x = (box.x0 - vr.left) * sx, y = (box.y0 - vr.top) * sy;
     let w = (box.x1 - box.x0) * sx, h = (box.y1 - box.y0) * sy;
+    lastBoxes.push([x, y, w, h]);
     if (x < 0 || y < 0 || x + w > vid.videoWidth || y + h > vid.videoHeight || w < 4 || h < 3) return null;
     const scale = Math.min(1, 160 / w);
     const cw = Math.max(4, Math.round(w * scale)), ch = Math.max(3, Math.round(h * scale));
@@ -394,6 +408,7 @@
     const THREE = window.AFRAME && AFRAME.THREE, cam = scene && scene.camera, vid = cameraVideo();
     if (!THREE || !cam || !vid || !vid.videoWidth) return null;
     anchor.object3D.updateMatrixWorld(true);
+    lastBoxes = [];
     return NAMES.map((n) => {
       if (!n.zone) return null;                  // not on the poster yet
       const [u, v, w, h] = n.zone;
@@ -440,8 +455,16 @@
       lines.push(NAMES[i].name.padEnd(11) + (r.ink === null ? "  off-screen" : (r.ink * 100).toFixed(1).padStart(6) + "% ink" +
         (NAMES[i].ink ? "  (" + Math.round(r.ink / NAMES[i].ink * 100) + "% of normal)" : "")));
     });
+    const vid = cameraVideo();
+    if (vid && vid.videoWidth) {
+      const vr = vid.getBoundingClientRect(), cr = scene.canvas.getBoundingClientRect();
+      lines.push("camera " + vid.videoWidth + "x" + vid.videoHeight +
+        " | shown " + Math.round(vr.width) + "x" + Math.round(vr.height) + " @" + Math.round(vr.left) + "," + Math.round(vr.top) +
+        " | canvas " + Math.round(cr.width) + "x" + Math.round(cr.height));
+    }
     $("meters").textContent = "";
     lines.forEach(l => { const d = document.createElement("div"); d.textContent = l; $("meters").appendChild(d); });
+    if (vid && vid.videoWidth) { drawDebugFrame(vid); $("meters").appendChild(dbg); }
   }
 
   function loop(t) {
